@@ -1,0 +1,60 @@
+---
+- name: Install the posture-maintenance scripts (single repo source)
+  become: true
+  ansible.builtin.copy:
+    src: "{{ playbook_dir | realpath }}/../scripts/{{ item.src }}"
+    dest: "{{ fortlet_internal.app_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - {src: check-posture.sh, dest: check-posture.sh}
+    - {src: notify.py, dest: notify.py}
+    - {src: cleanup-reports.sh, dest: cleanup-reports.sh}
+    - {src: fortlet_findings.py, dest: fortlet_findings.py}
+    - {src: normalize-findings.py, dest: normalize-findings.py}
+
+- name: Install the posture service and interval timer (monotonic)
+  become: true
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: posture.service.j2, dest: fortlet-posture.service}
+    - {src: posture.timer.j2, dest: fortlet-posture.timer}
+  notify: Reload systemd units
+
+- name: Install the notification retry timer (bounded, 15 minutes)
+  become: true
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: notify.service.j2, dest: fortlet-notify.service}
+    - {src: notify.timer.j2, dest: fortlet-notify.timer}
+  notify: Reload systemd units
+
+- name: Install the retention cleanup service and timer
+  become: true
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: cleanup.service.j2, dest: fortlet-cleanup.service}
+    - {src: cleanup.timer.j2, dest: fortlet-cleanup.timer}
+  notify: Reload systemd units
+
+- name: Enable maintenance timers (never silently skipped; catch-up bounded)
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - fortlet-posture.timer
+    - fortlet-notify.timer
+    - fortlet-cleanup.timer

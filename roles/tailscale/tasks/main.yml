@@ -1,0 +1,90 @@
+---
+# Tailscale (spec §3.2, §8): official signed repo; enrollment via a
+# short-lived scoped auth key supplied through an encrypted secret source;
+# never advertises subnet routes/exit nodes; Tailscale SSH (the distinct
+# feature) stays disabled; netfilter management stays on the supported
+# default so ts-input/ts-forward chains behave as designed.
+- name: Install prerequisites for signed Tailscale repo
+  become: true
+  ansible.builtin.apt:
+    name: [apt-transport-https, ca-certificates, curl]
+    state: present
+    lock_timeout: 300
+
+- name: Install Tailscale repository signing key
+  become: true
+  vars:
+    fortlet_tailscale_keyring: /usr/share/keyrings/tailscale-archive-keyring.gpg
+  ansible.builtin.get_url:
+    url: "{{ fortlet_tailscale_repo_url }}/tailscale-archive-keyring.gpg"
+    dest: "{{ fortlet_tailscale_keyring }}"
+    mode: "0644"
+    validate_certs: true
+    force: false
+
+- name: Add the signed Tailscale APT repository
+  become: true
+  vars:
+    fortlet_tailscale_keyring: /usr/share/keyrings/tailscale-archive-keyring.gpg
+  ansible.builtin.deb822_repository:
+    name: tailscale
+    types: deb
+    uris: "{{ fortlet_tailscale_repo_url }}"
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: main
+    signed_by: "{{ fortlet_tailscale_keyring }}"
+    state: present
+
+- name: Install Tailscale from the signed repo
+  become: true
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+    update_cache: true
+    lock_timeout: 600
+  notify: [Enable tailscaled]
+
+- name: Flush handlers so tailscaled runs before enrollment
+  ansible.builtin.meta: flush_handlers
+
+- name: Validate enrollment prerequisites (no_log on secret delivery)
+  become: true
+  ansible.builtin.assert:
+    that:
+      - (fortlet_tailscale_auth_key | default('') | length) > 0
+        or fortlet_tailscale_interactive_enroll | default(false)
+    fail_msg: >-
+      Provide fortlet_tailscale_auth_key via the vault or an operator-secret
+      file, or set fortlet_tailscale_interactive_enroll=true to enroll from
+      the host console. Never bake long-lived keys into inventory.
+
+- name: Enroll with a short-lived auth key delivered via stdin
+  become: true
+  when: (fortlet_tailscale_auth_key | default('') | length) > 0
+  ansible.builtin.command:
+    cmd: /usr/bin/tailscale up --auth-key=-
+    stdin: "{{ fortlet_tailscale_auth_key }}"
+  no_log: true
+  changed_when: true
+
+- name: Read tailnet state (data only, never executed)
+  become: true
+  ansible.builtin.command: tailscale status --json
+  register: fortlet_ts_status
+  changed_when: false
+  no_log: true   # status JSON contains peer names and addresses
+
+- name: Parse tailnet self-state (untrusted input is parsed as data)
+  ansible.builtin.set_fact:
+    fortlet_ts_self: "{{ fortlet_ts_status.stdout | from_json | default({}) }}"
+
+- name: Assert restrictive defaults (no advertised routes, no exit node)
+  ansible.builtin.assert:
+    that:
+      - not (fortlet.tailscale.advertise_exit_node | bool)
+      - fortlet.tailscale.advertise_routes | length == 0
+      - not (fortlet.tailscale.use_tailscale_ssh | bool)
+      - not (fortlet.tailscale.accept_routes | bool)
+    fail_msg: >-
+      Fortlet refuses subnet-route or exit-node advertisement and refuses
+      Tailscale SSH; these are also rejected by the config invariant layer.

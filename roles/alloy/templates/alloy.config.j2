@@ -1,0 +1,45 @@
+// Managed by Fortlet. Reads journald with minimal permissions and forwards
+// to the operator's existing Loki. Credentials come from the environment
+// file below (root-only 0600); endpoints must be verified TLS with auth.
+local.file_match "journald_units" {
+  path_targets = [{
+    "__path__" = "/var/log/journal",
+  }]
+}
+
+loki.source.journal "fortlet" {
+  max_age = "24h"
+  forward_to = [loki.write.fortlet.receiver]
+  labels = {
+    host = "{{ inventory_hostname }}",
+    component = "fortlet",
+  }
+}
+
+loki.write "fortlet" {
+  endpoint {
+    url = "{{ fortlet.monitoring.loki_url }}"
+    {% if fortlet.monitoring.loki_url | default('') | length > 0 %}
+    basic_auth {
+      username = "FORTLET_LOKI_USERNAME_ENV"
+      password = "FORTLET_LOKI_PASSWORD_ENV"
+    }
+    {% endif %}
+    tls_config {
+      insecure_skip_verify = false
+    }
+  }
+}
+
+{% if fortlet.monitoring.prometheus_remote_write_url | default('') | length > 0 %}
+prometheus.remote_write "fortlet" {
+  endpoint {
+    url = "{{ fortlet.monitoring.prometheus_remote_write_url }}"
+  }
+}
+prometheus.scrape "fortlet_local" {
+  targets = [{ __address__ = "127.0.0.1:12345" }]
+  forward_to = [prometheus.remote_write.fortlet.receiver]
+  scrape_interval = "60s"
+}
+{% endif %}

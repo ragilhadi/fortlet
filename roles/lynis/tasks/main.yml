@@ -1,0 +1,51 @@
+---
+- name: Install Lynis from the Ubuntu repository (signed upstream)
+  become: true
+  ansible.builtin.apt:
+    name: lynis
+    state: present
+    update_cache: true
+    lock_timeout: 300
+  when: fortlet.lynis.enabled
+
+- name: Install the audit wrapper script (root-owned 0750)
+  become: true
+  ansible.builtin.copy:
+    src: "{{ playbook_dir | realpath }}/../scripts/audit-system.sh"
+    dest: "{{ fortlet_internal.app_dir }}/audit-system.sh"
+    owner: root
+    group: root
+    mode: "0750"
+  when: fortlet.lynis.enabled
+
+- name: Install the Lynis audit service and weekly timer
+  become: true
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - {src: audit-system.service.j2, dest: fortlet-audit-system.service}
+    - {src: audit-system.timer.j2, dest: fortlet-audit-system.timer}
+  when: fortlet.lynis.enabled
+  notify: Reload systemd units
+
+- name: Enable the Lynis weekly timer
+  become: true
+  ansible.builtin.systemd:
+    name: fortlet-audit-system.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: fortlet.lynis.enabled
+
+- name: Record the Lynis receipt (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/lynis/receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      applied_utc={{ ansible_date_time.iso8601 }}
+      enabled={{ fortlet.lynis.enabled }}
+      schedule={{ fortlet.lynis.schedule }}

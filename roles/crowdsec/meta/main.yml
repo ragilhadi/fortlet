@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: crowdsec
+  author: fortlet
+  description: "Fortlet optional CrowdSec IDS and firewall bouncer"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

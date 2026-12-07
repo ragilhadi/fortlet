@@ -1,0 +1,4 @@
+---
+# Canonical `fortlet:` defaults live in playbooks/vars/fortlet-base.yml
+# (the role-defaults layer, loaded by every playbook) — a single source of
+# truth to prevent divergence. Do not duplicate values here.

@@ -1,0 +1,7 @@
+---
+- name: Validate APT config
+  become: true
+  ansible.builtin.command: /usr/bin/apt-config dump
+  register: fortlet_apt_config_dump
+  changed_when: false
+  failed_when: fortlet_apt_config_dump.rc != 0

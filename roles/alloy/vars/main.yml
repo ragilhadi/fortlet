@@ -1,0 +1,6 @@
+---
+# Optional Grafana Alloy (spec §15): journald forward to the operator's
+# existing Loki over verified TLS with scoped credentials, never a public
+# unauthenticated endpoint. Metrics go to an explicit Prometheus-compatible
+# remote-write receiver; Loki is never a metrics backend.
+fortlet_alloy_package: "grafana-alloy"

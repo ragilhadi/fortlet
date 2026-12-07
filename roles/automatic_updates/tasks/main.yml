@@ -1,0 +1,65 @@
+---
+- name: Deploy 20-fortlet-auto-upgrades
+  become: true
+  ansible.builtin.template:
+    src: 20.fortlet-auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20-fortlet-auto-upgrades
+    mode: "0644"
+  notify: Validate APT config
+
+- name: Deploy 50-fortlet-unattended-upgrades (security origins, never reboot)
+  become: true
+  ansible.builtin.template:
+    src: 50.fortlet-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/50-fortlet-unattended-upgrades
+    mode: "0644"
+  notify: Validate APT config
+
+- name: Deploy the scheduled timer override (managed systemd timer, no cron)
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/apt-daily-upgrade.timer.d/fortlet-schedule.conf
+    mode: "0644"
+    content: |
+      [Timer]
+      # Fortlet-managed schedule override; calendar format spec §13.
+      OnCalendar={{ fortlet.updates.schedule }}
+      RandomizedDelaySec=10min
+      Persistent=true
+  when: fortlet.updates.enabled
+  no_log: false
+
+- name: Enable the existing apt-daily-upgrade timer (not a competing service)
+  become: true
+  ansible.builtin.systemd:
+    name: apt-daily-upgrade.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Detect pending reboot (read-only)
+  become: true
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: fortlet_updates_reboot_required
+
+- name: Check the last successful upgrade run (read-only)
+  become: true
+  ansible.builtin.command: >-
+    /bin/bash -c
+    'journalctl -u unattended-upgrades.service --since -7d --no-pager | tail -n 20 || true'
+  register: fortlet_updates_journal_tail
+  changed_when: false
+  no_log: false
+
+- name: Record the update-policy receipt (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/updates/receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      applied_utc={{ ansible_date_time.iso8601 }}
+      security_only={{ fortlet.updates.security_only }}
+      automatic_reboot={{ fortlet.updates.automatic_reboot }}
+      reboot_required={{ fortlet_updates_reboot_required.stat.exists }}

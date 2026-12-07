@@ -1,0 +1,24 @@
+---
+# Fortlet bootstrap: safe access state machine (spec §7). Access changes run
+# serial: 1 with any_errors_fatal; never lock out multiple hosts at once.
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet bootstrap transaction
+  hosts: all
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - vars/fortlet-base.yml
+  roles:
+    - role: preflight
+    - role: common
+    - role: users
+    - role: ssh

@@ -1,0 +1,6 @@
+---
+# Pinned upstream version. Update through a reviewed PR, never implicitly.
+# cloudflared official Docker image, community origin cloudflare/cloudflared.
+fortlet_cf_image: "cloudflare/cloudflared"
+fortlet_cf_image_tag: "2026.2.0"
+fortlet_cf_image_digest: ""

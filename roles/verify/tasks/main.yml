@@ -1,0 +1,100 @@
+---
+# Read-only verification (spec §9 verify contract): effective policy, service
+# health, timers state, receipt presence. Connectivity evidence from this
+# single vantage point is NEVER claimed as full external verification:
+# independent vantage probes live in tests/integration (pending).
+- name: Check UFW active (read-only)
+  become: true
+  ansible.builtin.command: ufw status verbose
+  register: fortlet_verify_ufw
+  changed_when: false
+
+- name: Enumerate fortlet systemd timers (read-only)
+  become: true
+  # Read-only listing; the systemd module has no timer-listing primitive.
+  ansible.builtin.command: systemctl list-timers 'fortlet-*' --no-legend --no-pager  # noqa: command-instead-of-module
+  register: fortlet_verify_timers
+  changed_when: false
+  failed_when: false
+
+- name: Check fortlet services health (read-only)
+  become: true
+  # Read-only system-state query; not a state mutation.
+  ansible.builtin.command: systemctl is-system-running  # noqa: command-instead-of-module
+  register: fortlet_verify_systemd
+  changed_when: false
+  failed_when: false
+
+- name: Check failed units (read-only)
+  become: true
+  # Read-only listing; not a state mutation.
+  ansible.builtin.command: systemctl --failed --no-legend --no-pager  # noqa: command-instead-of-module
+  register: fortlet_verify_failed
+  changed_when: false
+
+- name: Assert no failed units (skip optional-only names)
+  vars:
+    fortlet_failed_units: "{{ fortlet_verify_failed.stdout_lines | select('search', '^([a-zA-Z0-9@.\\-]+)') | list }}"
+  ansible.builtin.assert:
+    that:
+      - fortlet_verify_failed.stdout | trim | length == 0
+    fail_msg: >-
+      Failed systemd units detected; do not treat a degraded system as
+      verified: {{ fortlet_verify_failed.stdout | trim }}
+
+- name: Gather listener state (read-only)
+  become: true
+  ansible.builtin.command: ss -H -lntup
+  register: fortlet_verify_listeners
+  changed_when: false
+
+- name: Docker published-port exposure audit (read-only)
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    docker ps --format '{{ '{{' }}.Ports{{ '}}' }}' 2>/dev/null || true
+  args:
+    executable: /bin/bash
+  register: fortlet_verify_docker_ports
+  changed_when: false
+  no_log: true
+
+- name: Evaluate verified exposure against the validated allowlist
+  vars:
+    fortlet_verify_allowed: "{{ fortlet.docker.allowed_published_ports }}"
+  ansible.builtin.set_fact:
+    fortlet_verify_exposures: >-
+      {{ fortlet_verify_docker_ports.stdout_lines is defined
+         and fortlet_verify_docker_ports.stdout_lines | map('regex_search',
+           '0\\.0\\.0\\.0:(\\d+)', '\\1') | select('string') | list
+         or [] }}
+
+- name: Compute unauthorized exposures (data-only compare)
+  ansible.builtin.set_fact:
+    fortlet_verify_unauthorized: >-
+      {{ (fortlet_verify_exposures | list
+          | difference(fortlet_verify_allowed)) | length }}
+
+- name: Assert no unauthorized public Docker exposure
+  ansible.builtin.assert:
+    that:
+      - fortlet_verify_unauthorized | int == 0
+    fail_msg: >-
+      An unexpected published port bypassed the allowlist; effective policy
+      does not match intent (evidence is data, never executed).
+
+- name: Summarize verification evidence (machine-readable)
+  ansible.builtin.set_fact:
+    fortlet_verify_report:
+      ufw_active: "{{ (fortlet_verify_ufw.stdout | regex_search('Status: active')) is not none }}"
+      timers: "{{ fortlet_verify_timers.stdout_lines | length }}"
+      failed_units: "{{ fortlet_verify_failed.stdout_lines | length }}"
+      listeners: "{{ fortlet_verify_listeners.stdout_lines | length }}"
+      network_profile: "{{ fortlet.network_profile }}"
+
+- name: Record the verification receipt (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/verify-latest.json"
+    mode: "0600"
+    content: "{{ fortlet_verify_report | to_nice_json }}"

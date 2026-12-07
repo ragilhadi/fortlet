@@ -1,0 +1,12 @@
+---
+# Resource preset: standard. Planning target 2 GiB+. CrowdSec, Alloy (when
+# an endpoint is configured), and Node Exporter are permitted.
+fortlet:
+  resource_profile: standard
+  crowdsec:
+    enabled: true
+    firewall_bouncer: false
+  monitoring:
+    alloy_enabled: false
+    node_exporter_enabled: false
+    cadvisor_enabled: false

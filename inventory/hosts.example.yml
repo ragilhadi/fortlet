@@ -1,0 +1,23 @@
+---
+# Example inventory. Copy to inventory/hosts.yml and replace values.
+# Addresses below are documentation-only (RFC 5737 / example domains).
+# Expected host-key fingerprints should be verified via the provider console
+# or a pre-established known_hosts entry; never disable host key checking.
+# Real host identification: verify out-of-band before first run.
+all:
+  children:
+    public_vm:
+      hosts:
+        vps01:
+          ansible_host: 203.0.113.10
+          ansible_user: ubuntu
+          ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+          fortlet_expected_host_key: ""
+          fortlet_resource_profile: standard
+    home_server:
+      hosts:
+        home01:
+          ansible_host: homeserver.example-tailnet.ts.net
+          ansible_user: admin
+          ansible_ssh_private_key_file: ~/.ssh/id_ed25519
+          fortlet_resource_profile: home-rich

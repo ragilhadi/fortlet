@@ -1,0 +1,7 @@
+---
+- name: Restart node exporter
+  become: true
+  ansible.builtin.systemd:
+    name: prometheus-node-exporter.service
+    state: restarted
+    daemon_reload: true

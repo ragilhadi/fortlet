@@ -1,0 +1,117 @@
+---
+# Canonical role-defaults layer of the fortlet: namespace (spec §6).
+# Precedence: this base < resource preset < network preset < inventory
+# group vars < host vars < extra vars, resolved deterministically in
+# playbooks/tasks/resolve-fortlet-config.yml with combine(recursive=true).
+
+fortlet:
+  network_profile: public-vm
+  resource_profile: standard
+  timezone: "Asia/Jakarta"
+
+  admin:
+    username: ubuntu
+    preserve_existing_keys: true
+    additional_public_key_files: []   # paths on controller
+    additional_public_keys: []        # public data, not secrets
+    allow_password_bootstrap: false
+
+  ssh:
+    port: 22
+    public_source_policy: any_key_authenticated
+    allowed_cidrs: []
+    password_authentication: false
+    permit_root_login: false
+    rollback_timeout_seconds: 600
+
+  firewall:
+    public_tcp_ports: [443]
+    public_udp_ports: []
+    external_interfaces: []           # detect, validate; explicit override when ambiguous
+    allow_direct_lan_services: false
+    ipv6: true
+
+  docker:
+    enabled: true
+    firewall_backend: iptables
+    allowed_published_ports: [443]    # external TCP, reverse proxy only
+    enforce_firewall: true
+    install_compose_plugin: true
+    log_max_size: 10m
+    log_max_files: 3
+
+  tailscale:
+    enabled: false
+    use_tailscale_ssh: false
+    accept_routes: false
+    advertise_routes: []
+    advertise_exit_node: false
+
+  cloudflare_tunnel:
+    enabled: false
+    deployment: docker
+    ingress_network: fortlet-ingress
+    token_file: /etc/fortlet/secrets/cloudflared-token
+
+  updates:
+    enabled: true
+    security_only: true
+    automatic_reboot: false
+    schedule: '*-*-* 01:00:00'
+
+  trivy:
+    enabled: true
+    scan_host: true
+    scan_images: true
+    scan_all_local_images: true
+    parallel: 1
+    severity: [HIGH, CRITICAL]
+    include_unfixed: true
+    db_max_age_hours: 48
+    image_schedule: '*-*-* 02:00:00'
+    host_schedule: '*-*-* 03:00:00'
+    timeout_seconds: 3600
+    memory_high: 384M
+    memory_max: 768M
+    cpu_quota: '50%'
+
+  lynis:
+    enabled: true
+    schedule: 'Sun *-*-* 05:00:00'
+
+  posture:
+    interval_minutes: 15
+
+  crowdsec:
+    enabled: false
+    firewall_bouncer: false
+
+  monitoring:
+    alloy_enabled: false
+    loki_url: ''
+    prometheus_remote_write_url: ''
+    node_exporter_enabled: false
+    cadvisor_enabled: false
+
+  alerts:
+    provider: none                    # none, grafana, telegram, github-issues
+    notify_new: true
+    notify_resolved: true
+    notify_scan_failure: true
+    reminder_hours: 168
+
+  retention:
+    report_days: 14
+    max_report_bytes: 104857600       # 100 MiB
+    max_pending_events: 1000
+
+fortlet_internal:
+  app_dir: /usr/local/lib/fortlet
+  etc_dir: /etc/fortlet
+  state_dir: /etc/fortlet/state       # root-only snapshots and checkpoints
+  data_state_dir: /var/lib/fortlet/state
+  reports_dir: /var/lib/fortlet/reports
+  queue_dir: /var/lib/fortlet/queue
+  cache_dir: /var/cache/fortlet/trivy
+  run_dir: /run/fortlet
+  secrets_dir: /etc/fortlet/secrets

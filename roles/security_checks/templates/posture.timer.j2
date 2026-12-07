@@ -1,0 +1,7 @@
+[Unit]
+Description=Fortlet posture check monotonic timer
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ fortlet.posture.interval_minutes }}min
+[Install]
+WantedBy=timers.target

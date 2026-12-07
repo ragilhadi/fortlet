@@ -1,0 +1,28 @@
+---
+# Independent security scans, audits, posture, and alerting (spec §11-§15).
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet security maintenance
+  hosts: all
+  become: true
+  serial: 1
+  vars_files:
+    - vars/fortlet-base.yml
+  roles:
+    - role: automatic_updates
+      when: fortlet.updates.enabled
+    - role: trivy
+      when: fortlet.trivy.enabled
+    - role: lynis
+      when: fortlet.lynis.enabled
+    - role: security_checks
+    - role: security_alerts
+    - role: node_exporter
+      when: fortlet.monitoring.node_exporter_enabled

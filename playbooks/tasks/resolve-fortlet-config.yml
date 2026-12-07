@@ -1,0 +1,82 @@
+---
+# Deterministic config resolution (spec §6):
+#   base < resource preset < network preset < fortlet_overrides (group <
+#   host) < fortlet_extra_vars.
+# combine(recursive=True): dict merge; lists replace. Invariant enforcement
+# (schema + profile rules) runs on the controller and aborts the play if
+# anything is invalid — reject before mutation.
+- name: Resolve the active resource profile
+  ansible.builtin.set_fact:
+    fortlet_active_resource_profile: "{{ fortlet_resource_profile | default('standard') }}"
+
+- name: Load the resource preset
+  ansible.builtin.include_vars:
+    file: "../profiles/{{ fortlet_active_resource_profile }}.yml"
+  register: fortlet_resource_preset_load
+
+- name: Resolve the active network profile
+  ansible.builtin.set_fact:
+    fortlet_active_network_profile: >-
+      {{ fortlet_network_profile | default(
+           (('home-server' if 'home_server' in group_names else 'public-vm')
+            | trim)) }}
+
+- name: Load the network preset
+  ansible.builtin.include_vars:
+    file: "../profiles/{{ fortlet_active_network_profile }}.yml"
+  register: fortlet_network_preset_load
+
+- name: Compose the effective config (deterministic recursive merge)
+  ansible.builtin.set_fact:
+    fortlet: >-
+      {{ fortlet
+         | combine(fortlet_resource_preset_load.ansible_facts.fortlet
+                   | default({}), recursive=true)
+         | combine(fortlet_network_preset_load.ansible_facts.fortlet
+                   | default({}), recursive=true)
+         | combine(fortlet_overrides_group | default({}), recursive=true)
+         | combine(fortlet_overrides | default({}), recursive=true)
+         | combine(fortlet_extra_vars | default({}), recursive=true) }}
+
+- name: Create a controller-side staging path for validation
+  delegate_to: localhost
+  become: false
+  ansible.builtin.tempfile:
+    state: file
+    suffix: .fortlet-config.json
+  register: fortlet_tmp_config
+  no_log: true
+
+- name: Dump the effective config for controller-side validation
+  ansible.builtin.copy:
+    dest: "{{ fortlet_tmp_config.path }}"
+    mode: "0600"
+    content: "{{ {'fortlet': fortlet} | to_nice_json }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Validate the resolved config (exit 1 = rejected before mutation)
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+    cmd: python3 {{ playbook_dir | realpath }}/../scripts/fortlet_config.py {{ fortlet_tmp_config.path }}
+  register: fortlet_validation
+  changed_when: false
+  failed_when: fortlet_validation.rc != 0
+
+- name: Pin effective profiles on the resolved config
+  ansible.builtin.set_fact:
+    fortlet: >-
+      {{ fortlet
+         | combine({'network_profile': fortlet_active_network_profile,
+                    'resource_profile': fortlet_active_resource_profile},
+                   recursive=true) }}
+
+- name: Remove the validation staging file
+  delegate_to: localhost
+  become: false
+  ansible.builtin.file:
+    path: "{{ fortlet_tmp_config.path }}"
+    state: absent
+  no_log: true

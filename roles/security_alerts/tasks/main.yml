@@ -1,0 +1,37 @@
+---
+# Alert delivery plumbing (spec §15). Dedup and bounded retry live in
+# notify.py; this role wires provider configuration and queue caps, and
+# ensures secrets come only from root-only env files, never argv or logs.
+- name: Ensure the bounded queue directory (root-only 0700)
+  become: true
+  ansible.builtin.file:
+    path: "{{ fortlet_internal.queue_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Refuse unsupported providers at provisioning time
+  ansible.builtin.assert:
+    that:
+      - fortlet.alerts.provider in ['none', 'grafana', 'telegram', 'github-issues']
+    fail_msg: "unsupported alert provider (schema already rejects unknowns; belt-and-braces)"
+
+- name: Create a placeholder secrets env file (operator fills in; 0600)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.etc_dir }}/secrets/notify.env"
+    mode: "0600"
+    owner: root
+    group: root
+    content: |
+      # Fill values via vault or secret delivery; never commit these values.
+      FORTLET_LOKI_URL="{{ fortlet.monitoring.loki_url }}"
+      FORTLET_LOKI_USERNAME=""
+      FORTLET_LOKI_PASSWORD=""
+      FORTLET_TELEGRAM_CHAT_ID=""
+      FORTLET_TELEGRAM_TOKEN=""
+      FORTLET_GITHUB_REPO=""
+      FORTLET_GITHUB_TOKEN=""
+  no_log: true
+  when: fortlet.alerts.provider != 'none'

@@ -1,0 +1,17 @@
+[Unit]
+Description=Fortlet image vulnerability scan
+After=network-online.target docker.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart={{ fortlet_internal.app_dir }}/scan-images.sh
+Nice=15
+IOSchedulingClass=idle
+CPUQuota={{ fortlet.trivy.cpu_quota }}
+MemoryHigh={{ fortlet.trivy.memory_high }}
+MemoryMax={{ fortlet.trivy.memory_max }}
+TimeoutStartSec=2h
+UMask=0077
+# Least privilege for scanner visibility; Docker socket access stays root-only.
+PrivateTmp=false
+NoNewPrivileges=false

@@ -1,0 +1,16 @@
+---
+- name: Reload ssh
+  become: true
+  ansible.builtin.systemd:
+    name: ssh.service
+    state: reloaded
+  when: not fortlet_ssh_socket_unit.stat.exists
+  listen: [Reload ssh]
+
+- name: Restart ssh socket
+  become: true
+  ansible.builtin.systemd:
+    name: ssh.socket
+    state: restarted
+  when: fortlet_ssh_socket_unit.stat.exists
+  listen: [Restart ssh socket]

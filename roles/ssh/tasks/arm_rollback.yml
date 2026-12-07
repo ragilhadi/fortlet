@@ -1,0 +1,77 @@
+---
+# Arm an independent on-disk rollback unit BEFORE access changes (spec §7.6).
+# The deadline persists in a root-only state file and the timer survives
+# reboot and controller loss; no in-memory sleep.
+- name: Render rollback script (restores ONLY Fortlet-owned files)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/ssh-rollback.sh"
+    mode: "0700"
+    content: |
+      #!/usr/bin/env bash
+      # Fortlet-managed SSH rollback. Restores only Fortlet-owned state.
+      # NEVER touches unrelated ssh drop-ins, host keys, or accounts.
+      set -euo pipefail
+      STATE="${1:-{{ fortlet_internal.state_dir }}}/ssh"
+      # Restore the previous Fortlet drop-in (exists in both pre and next).
+      if [ -f "$STATE/pre/fortlet.conf" ]; then
+        install -o root -g root -m 0600 "$STATE/pre/fortlet.conf" \
+            /etc/ssh/sshd_config.d/fortlet.conf
+      else
+        rm -f /etc/ssh/sshd_config.d/fortlet.conf
+      fi
+      sshd -t \
+        && systemctl reload sshd.service \
+        || { systemctl reload sshd.service || true; }
+      systemctl list-units --type=socket | grep -q ssh.socket \
+        && { systemctl restart ssh.socket || true; } || true
+  args:
+    executable: /bin/bash
+  register: fortlet_rollback_script
+
+- name: Render rollback oneshot unit
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/fortlet-rollback-sshd.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Fortlet SSH rollback (one-shot recovery restore)
+      [Service]
+      Type=oneshot
+      # Roll back to the pre-change policy snapshot; root-owned, on-disk.
+      ExecStart={{ fortlet_internal.state_dir }}/ssh-rollback.sh
+      UMask=0077
+  register: fortlet_rollback_unit
+
+- name: Render rollback timer with the configured deadline
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/fortlet-rollback-sshd.timer
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Fortlet SSH rollback deadline timer
+      [Timer]
+      # Fired if not manually cancelled after successful verification.
+      OnBootSec={{ fortlet.ssh.rollback_timeout_seconds }}s
+      OnUnitActiveSec={{ fortlet.ssh.rollback_timeout_seconds }}s
+      [Install]
+      WantedBy=timers.target
+  register: fortlet_rollback_timer
+
+- name: Enable the rollback deadline timer
+  become: true
+  ansible.builtin.systemd:
+    name: fortlet-rollback-sshd.timer
+    daemon_reload: true
+    enabled: true
+    state: started
+
+- name: Assert rollback timer is armed
+  become: true
+  # Read-only active-state query; the systemd module cannot assert active.
+  ansible.builtin.command: systemctl is-active fortlet-rollback-sshd.timer  # noqa: command-instead-of-module
+  register: fortlet_rollback_armed
+  changed_when: false
+  failed_when: fortlet_rollback_armed.stdout != "active"

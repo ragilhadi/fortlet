@@ -1,0 +1,37 @@
+---
+# Snapshot current Fortlet-owned SSH state (root-only) BEFORE any change.
+# Snapshot is data: root-only, 0600, never emitted to logs.
+- name: Snapshot current sshd_config.d drop-ins (read-only)
+  become: true
+  ansible.builtin.find:
+    paths: /etc/ssh/sshd_config.d
+    patterns: "*.conf"
+    file_type: file
+  register: fortlet_ssh_config_files
+
+- name: Copy pre-change sshd drop-ins to rollback state
+  become: true
+  ansible.builtin.copy:
+    src: "/etc/ssh/sshd_config.d/{{ item }}"
+    dest: "{{ fortlet_internal.state_dir }}/ssh/pre/{{ item | regex_replace('[^A-Za-z0-9._-]', '_') }}"
+    owner: root
+    group: root
+    mode: "0600"
+    remote_src: true
+  loop: "{{ fortlet_ssh_config_files.files | map(attribute='path') | map('basename') | list }}"
+  when: fortlet_ssh_config_files.files | length > 0
+
+- name: Snapshot the current effective sshd -T output
+  become: true
+  ansible.builtin.command: sshd -T
+  register: fortlet_ssh_effective_before
+  changed_when: false
+
+- name: Persist pre-change effective config (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/ssh/pre/effective-sshd-T"
+    content: "{{ fortlet_ssh_effective_before.stdout }}"
+    owner: root
+    group: root
+    mode: "0600"

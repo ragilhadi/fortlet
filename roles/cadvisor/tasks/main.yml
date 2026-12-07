@@ -1,0 +1,32 @@
+---
+# Optional cAdvisor, DISABLED by default (spec §4/§9). Enabled only when the
+# operator has audited mounts and provided private connectivity; the
+# endpoint binds loopback and the minimal set of read-only mounts.
+- name: Fail closed when enabled without audited flag
+  ansible.builtin.assert:
+    that:
+      - fortlet.monitoring.cadvisor_enabled
+      - fortlet_internal.cadvisor_mounts_audited | default(false)
+    fail_msg: >-
+      cAdvisor must not silently acquire root-level container visibility.
+      Set fortlet_internal.cadvisor_mounts_audited=true after auditing the
+      read-only mounts and private network path.
+
+- name: Deploy cAdvisor as a restricted loopback container
+  become: true
+  community.docker.docker_compose_v2:
+    project_name: fortlet-cadvisor
+    definition:
+      services:
+        cadvisor:
+          image: gcr.io/cadvisor/cadvisor:v0.49.1
+          restart: unless-stopped
+          command: ["--listen_ip=127.0.0.1", "--port=8080"]
+          volumes:
+            - /:/rootfs:ro
+            - /var/run:/var/run:ro
+            - /sys:/sys:ro
+            - /var/lib/docker/:/var/lib/docker:ro
+          privileged: false
+          read_only: true
+          security_opt: [no-new-privileges:true]

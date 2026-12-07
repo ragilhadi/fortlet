@@ -1,0 +1,95 @@
+---
+# Official signed repo from download.docker.com (spec §9: no curl|bash, no
+# vendoring). Resolved versions are recorded in the provisioning receipt.
+- name: Check whether Docker is already installed (read-only)
+  become: true
+  ansible.builtin.command: docker version --format json
+  register: fortlet_docker_version
+  failed_when: false
+  changed_when: false
+
+- name: Detect unsupported nftables native backend early (fail closed)
+  become: true
+  ansible.builtin.command: iptables --version
+  register: fortlet_docker_iptables_version
+  changed_when: false
+  failed_when: fortlet_docker_iptables_version.rc != 0
+
+- name: Install prerequisites for the signed Docker repository
+  become: true
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg]
+    state: present
+    lock_timeout: 300
+
+- name: Install Docker repository signing key into the system keyring
+  become: true
+  ansible.builtin.get_url:
+    url: "{{ fortlet_docker_repo_key_url }}"
+    dest: "{{ fortlet_docker_keyring }}"
+    mode: "0644"
+    validate_certs: true
+    force: false
+
+- name: Add the signed Docker APT repository (pinned component)
+  become: true
+  ansible.builtin.deb822_repository:
+    name: docker-ce
+    types: deb
+    uris: "{{ fortlet_docker_repo_url }}"
+    suites: "{{ ansible_facts.distribution_release }}"
+    components: stable
+    signed_by: "{{ fortlet_docker_keyring }}"
+    state: present
+
+- name: Install Docker Engine + Compose plugin from the signed repo
+  become: true
+  ansible.builtin.apt:
+    name: "{{ fortlet_docker_packages }}"
+    state: present
+    update_cache: true
+    lock_timeout: 900
+  when: fortlet.docker.enabled
+
+- name: Ensure root-only Docker socket ownership
+  become: true
+  ansible.builtin.file:
+    path: /var/run/docker.sock
+    owner: root
+    group: root
+    mode: "0660"
+  when: fortlet_docker_version.rc == 0
+
+- name: Render daemon.json (log rotation; iptables MUST stay enabled)
+  become: true
+  notify: Restart docker (config change only; never blanket)
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+    content: "{{ fortlet_docker_daemon_config | to_nice_json }}"
+
+- name: Enable and start Docker
+  become: true
+  ansible.builtin.systemd:
+    name: docker.service
+    enabled: true
+    state: started
+
+- name: Record the resolved versions in the receipt (root-only)
+  become: true
+  ansible.builtin.command: docker version --format json
+  register: fortlet_docker_resolved
+  changed_when: false
+  when: fortlet.docker.enabled
+
+- name: Persist resolved Docker versions
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/docker/receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      applied_utc={{ ansible_date_time.iso8601 }}
+      resolved_versions={{ fortlet_docker_resolved.stdout | quote }}

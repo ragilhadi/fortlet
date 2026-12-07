@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: verify
+  author: fortlet
+  description: "Fortlet read-only verification: policy, health, evidence"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

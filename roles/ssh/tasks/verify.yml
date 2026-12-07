@@ -1,0 +1,109 @@
+---
+# Independent replacement-access verification (spec §7.4).
+# From the CONTROLLER, open a fresh connection with:
+#   - multiplexing disabled (never reuse the Ansible control socket)
+#   - BatchMode=yes, PasswordAuthentication=no, KbdInteractiveAuthentication=no
+#   - the selected key, -o IdentitiesOnly=yes
+# Host identity is verified by the normal known_hosts flow. This file NEVER
+# passes UserKnownHostsFile=/dev/null or StrictHostKeyChecking=no.
+#
+# Sudo verification:
+#   * NOPASSWD sudoers: `sudo -n true` must succeed.
+#   * password sudo: cannot be verified non-interactively. The transaction
+#     does NOT commit unless the operator explicitly confirms with
+#     fortlet_access_verified_by_operator=true (an incomplete-verification
+#     gate, never a bypass).
+- name: Assert a controller-side key is configured for verification
+  ansible.builtin.assert:
+    that:
+      - fortlet_internal.verify_ssh_key | length > 0
+        or (hostvars[inventory_hostname].ansible_ssh_private_key_file | default('')) | length > 0
+    fail_msg: >-
+      No controller-side verification key configured. Independent SSH
+      verification requires an explicit key path
+      (roles/ssh/defaults fortlet_internal.verify_ssh_key or inventory
+      ansible_ssh_private_key_file). Cannot verify replacement access.
+
+- name: Record the verification key to use
+  ansible.builtin.set_fact:
+    fortlet_verify_key_path: >-
+      {{ fortlet_internal.verify_ssh_key
+         or hostvars[inventory_hostname].ansible_ssh_private_key_file }}
+
+- name: Read the verification key on the controller (existence check only)
+  delegate_to: localhost
+  become: false
+  ansible.builtin.stat:
+    path: "{{ fortlet_verify_key_path | expands }}"
+  register: fortlet_verify_key_stat
+
+- name: Independent SSH probe from the controller (multiplexing disabled)
+  delegate_to: localhost
+  become: false
+  vars:
+    fortlet_ssh_target: "{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}"
+    fortlet_ssh_user: "{{ fortlet.admin.username }}"
+    fortlet_ssh_port: "{{ fortlet.ssh.port }}"
+  ansible.builtin.command: >-
+    ssh -o BatchMode=yes
+        -o ControlMaster=no
+        -o ConnectTimeout={{ fortlet_internal.verify_ssh_timeout_seconds }}
+        -o PasswordAuthentication=no
+        -o KbdInteractiveAuthentication=no
+        -o IdentitiesOnly=yes
+        -i {{ fortlet_verify_key_path | expands }}
+        -p {{ fortlet_ssh_port }}
+        {{ fortlet_ssh_user }}@{{ fortlet_ssh_target }} -- echo OK
+  register: fortlet_ssh_probe
+  environment:
+    # Explicitly DO NOT weaken host-key checking; this env is a no-op safety
+    # default and never overrides the CLI flags above.
+    ANSIBLE_HOST_KEY_CHECKING: "True"
+  changed_when: false
+  failed_when: fortlet_ssh_probe.rc != 0
+
+- name: Verify passwordless sudo non-interactively where configured
+  delegate_to: localhost
+  become: false
+  when: fortlet_internal.allow_passwordless_sudo | default(false)
+  ansible.builtin.command: >-
+    ssh -o BatchMode=yes
+        -o ControlMaster=no
+        -o ConnectTimeout={{ fortlet_internal.verify_ssh_timeout_seconds }}
+        -o PasswordAuthentication=no
+        -o KbdInteractiveAuthentication=no
+        -o IdentitiesOnly=yes
+        -i {{ fortlet_verify_key_path | expands }}
+        -p {{ fortlet.ssh.port }}
+        {{ fortlet.admin.username }}@{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}
+        -- sudo -n true
+  register: fortlet_sudo_probe
+  changed_when: false
+
+- name: Compute the sudo verification result
+  vars:
+    fortlet_sudo_skipped: "{{ fortlet_internal.allow_passwordless_sudo | default(false) }}"
+  ansible.builtin.set_fact:
+    fortlet_sudo_verified_final: >-
+      {{ fortlet_sudo_skipped
+         or ((fortlet_sudo_probe.rc | default(1)) == 0) }}
+
+- name: Operator-out-of-band confirmation for unverified sudo
+  ansible.builtin.set_fact:
+    fortlet_access_verified: >-
+      {{ fortlet_ssh_probe.rc == 0 and (fortlet_sudo_verified_final | bool
+         or fortlet_access_verified_by_operator | default(false)) }}
+
+- name: Do not commit unless replacement access is independently verified
+  ansible.builtin.assert:
+    that:
+      - fortlet_access_verified
+    fail_msg: >-
+      Incomplete verification, not success (spec §17). Replacement SSH access
+      ({{ fortlet.admin.username }}, key {{ fortlet_verify_key_path | basename }})
+      could not be independently verified. The current session is NOT
+      sufficient; the rollback timer remains armed and current access is
+      unchanged. Re-run after fixing connectivity or pass
+      fortlet_access_verified_by_operator=true after confirming manually.
+  when: not (fortlet_access_verified | bool)
+  failed_when: not (fortlet_access_verified | bool)

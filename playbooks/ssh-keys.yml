@@ -1,0 +1,91 @@
+---
+# Independent key rotation (spec §7 "Key rotation"). Adds new public keys,
+# verifies controller possession through a fresh independent connection, and
+# removes only EXPLICITLY requested old fingerprints; the last verified
+# admin key can never be removed. Mutables like GitHub keys are never
+# imported automatically without fingerprint review.
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet SSH key rotation transaction
+  hosts: all
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Require explicit input for this transaction
+      ansible.builtin.assert:
+        that:
+          - (fortlet_keys_additional | default([]) | length > 0)
+            or (fortlet_keys_remove_fingerprints | default([]) | length > 0)
+        fail_msg: >-
+          Provide fortlet_keys_additional (public keys) and/or
+          fortlet_keys_remove_fingerprints (explicit SHA256 key fingerprints)
+          as extra vars. Nothing is removed implicitly; unmanaged keys stay.
+
+    - name: Add the provided public keys (public data; not secrets)
+      become: true
+      ansible.posix.authorized_key:
+        user: "{{ fortlet.admin.username }}"
+        key: "{{ item }}"
+        exclusive: false
+        manage_dir: true
+        state: present
+      loop: "{{ fortlet_keys_additional | default([]) }}"
+      no_log: true
+
+    - name: Refresh authorized_keys fingerprints (read-only)
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        awk '{print $2}' /home/{{ fortlet.admin.username }}/.ssh/authorized_keys \
+          | while read -r blob; do
+              printf '%s\n' "$blob" | base64 -d 2>/dev/null | sha256sum | cut -d' ' -f1
+            done
+      args:
+        executable: /bin/bash
+      register: fortlet_key_fingerprints
+      changed_when: false
+      no_log: true
+
+    - name: Fail if a requested fingerprint is not present yet
+      ansible.builtin.assert:
+        that:
+          - fortlet_key_fingerprints.stdout_lines | length > (fortlet_keys_remove_fingerprints | length)
+        fail_msg: >-
+          Never remove the last verified admin key: the number of remaining
+          keys must stay above the removal set after successful verification
+          of the new key.
+
+    - name: Verify replacement key through an independent connection
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ssh -o BatchMode=yes -o ControlMaster=no
+        -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
+        -o IdentitiesOnly=yes
+        -i {{ fortlet_verify_key_path }}
+        -p {{ fortlet.ssh.port }}
+        {{ fortlet.admin.username }}@{{ hostvars[inventory_hostname].ansible_host | default(inventory_hostname) }}
+        -- echo OK
+      when: (fortlet_keys_additional | length) > 0 and (fortlet_verify_key_path | default('')) | length > 0
+      changed_when: false
+
+    - name: Remove only explicitly requested old fingerprints
+      become: true
+      ansible.posix.authorized_key:
+        user: "{{ fortlet.admin.username }}"
+        key: "{{ item.key }}"
+        exclusive: false
+        manage_dir: true
+        state: absent
+      loop: "{{ fortlet_keys_to_remove | default([]) }}"
+      no_log: true

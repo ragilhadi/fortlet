@@ -1,0 +1,1 @@
+fortlet_firewall_external_interfaces: "{{ fortlet.firewall.external_interfaces }}"

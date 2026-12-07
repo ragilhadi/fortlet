@@ -1,0 +1,30 @@
+{
+  "Artifact": {
+    "ID": "sha256:0000000000000000000000000000000000000000000000000000000000000011",
+    "Name": "nginx:example",
+    "RepoTags": ["nginx:example"]
+  },
+  "Results": [
+    {
+      "Target": "example (alpine 3.20)",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2024-0001",
+          "PkgName": "openssl",
+          "InstalledVersion": "1.0",
+          "FixedVersion": "1.1",
+          "Status": "fixed",
+          "Severity": "HIGH"
+        },
+        {
+          "VulnerabilityID": "CVE-2025-0002",
+          "PkgName": "libssl-example",
+          "InstalledVersion": "2.0",
+          "FixedVersion": "",
+          "Status": "affected",
+          "Severity": "CRITICAL"
+        }
+      ]
+    }
+  ]
+}

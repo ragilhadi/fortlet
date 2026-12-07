@@ -1,0 +1,44 @@
+---
+# Read-only verification playbook (spec §9 verify contract; §20).
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet verify
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars/fortlet-base.yml
+  roles:
+    - role: verify
+  tasks:
+    - name: Post-verify independent connectivity evidence (controller side)
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command: >-
+        ssh -o BatchMode=yes -o ControlMaster=no
+        -o PasswordAuthentication=no
+        -p {{ fortlet.ssh.port }}
+        {{ fortlet.admin.username }}@{{ ansible_host | default(inventory_hostname) }}
+        -- echo OK
+      changed_when: false
+      failed_when: false
+      register: fortlet_verify_connectivity
+
+    - name: Report connectivity evidence honestly
+      ansible.builtin.assert:
+        that:
+          - fortlet_verify_connectivity.rc | default(255) == 0
+          - fortlet_verify_connectivity_rc
+        fail_msg: >-
+          Incomplete verification: connectivity from the controller alone is
+          not full external verification (pending integration vantage points;
+          see docs/implementation-status.md).
+      vars:
+        fortlet_verify_connectivity_rc: "{{ fortlet_verify_connectivity.rc == 0 }}"

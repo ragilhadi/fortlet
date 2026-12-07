@@ -1,0 +1,223 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortlet.dev/schemas/config.schema.json",
+  "title": "Fortlet configuration contract",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "fortlet": { "$ref": "#/$defs/fortlet" }
+  },
+  "required": ["fortlet"],
+  "$defs": {
+    "cidr": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$",
+          "description": "IPv4 CIDR (syntax only; 0-255 octet check applied by engine)"
+        },
+        {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F:]+/([0-9]|[1-9][0-9]|1[0-2][0-8])$",
+          "description": "IPv6 CIDR (syntax only; engine validates with ipaddress)"
+        }
+      ]
+    },
+    "network_profile": {
+      "enum": ["public-vm", "home-server"]
+    },
+    "resource_profile": {
+      "enum": ["minimal", "standard", "home-rich"]
+    },
+    "public_source_policy": {
+      "enum": ["any_key_authenticated", "allowlist"]
+    },
+    "docker_firewall_backend": {
+      "enum": ["iptables"]
+    },
+    "tunnel_deployment": {
+      "enum": ["docker", "native"]
+    },
+    "alert_provider": {
+      "enum": ["none", "grafana", "telegram", "github-issues"]
+    },
+    "fortlet": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Preset layers are partial and mergeable; enforce_invariants requires network_profile and resource_profile on the merged final config before mutation.",
+      "properties": {
+        "network_profile": { "$ref": "#/$defs/network_profile" },
+        "resource_profile": { "$ref": "#/$defs/resource_profile" },
+        "timezone": { "type": "string", "minLength": 1, "examples": ["Asia/Jakarta"] },
+        "admin": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "username": { "type": "string", "pattern": "^[a-z_][a-z0-9_-]{0,31}$" },
+            "preserve_existing_keys": { "type": "boolean" },
+            "additional_public_key_files": { "type": "array", "items": { "type": "string" } },
+            "additional_public_keys": { "type": "array", "items": { "type": "string" } },
+            "allow_password_bootstrap": { "type": "boolean" }
+          }
+        },
+        "ssh": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "public_source_policy": { "$ref": "#/$defs/public_source_policy" },
+            "allowed_cidrs": { "type": "array", "items": { "$ref": "#/$defs/cidr" } },
+            "password_authentication": { "type": "boolean" },
+            "permit_root_login": { "type": "boolean" },
+            "rollback_timeout_seconds": {
+              "type": "integer", "minimum": 60, "maximum": 86400, "default": 600
+            }
+          }
+        },
+        "firewall": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "public_tcp_ports": {
+              "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            },
+            "public_udp_ports": {
+              "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            },
+            "external_interfaces": { "type": "array", "items": { "type": "string" } },
+            "allow_direct_lan_services": { "type": "boolean" },
+            "ipv6": { "type": "boolean" }
+          }
+        },
+        "docker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "firewall_backend": { "$ref": "#/$defs/docker_firewall_backend" },
+            "allowed_published_ports": {
+              "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            },
+            "enforce_firewall": { "type": "boolean" },
+            "install_compose_plugin": { "type": "boolean" },
+            "log_max_size": { "type": "string", "pattern": "^[0-9]+[km]?$" },
+            "log_max_files": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        },
+        "tailscale": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "use_tailscale_ssh": { "type": "boolean" },
+            "accept_routes": { "type": "boolean" },
+            "advertise_routes": { "type": "array", "items": { "type": "string" } },
+            "advertise_exit_node": { "type": "boolean" }
+          }
+        },
+        "cloudflare_tunnel": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "deployment": { "$ref": "#/$defs/tunnel_deployment" },
+            "ingress_network": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$" },
+            "token_file": { "type": "string" }
+          }
+        },
+        "updates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "security_only": { "type": "boolean" },
+            "automatic_reboot": { "type": "boolean" },
+            "schedule": { "type": "string" }
+          }
+        },
+        "trivy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "scan_host": { "type": "boolean" },
+            "scan_images": { "type": "boolean" },
+            "scan_all_local_images": { "type": "boolean" },
+            "parallel": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "severity": {
+              "type": "array",
+              "items": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+              "minItems": 1
+            },
+            "include_unfixed": { "type": "boolean" },
+            "db_max_age_hours": { "type": "integer", "minimum": 1 },
+            "image_schedule": { "type": "string" },
+            "host_schedule": { "type": "string" },
+            "timeout_seconds": { "type": "integer", "minimum": 60 },
+            "memory_high": { "type": "string" },
+            "memory_max": { "type": "string" },
+            "cpu_quota": { "type": "string", "pattern": "^[0-9]+%$" }
+          }
+        },
+        "lynis": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "schedule": { "type": "string" }
+          }
+        },
+        "posture": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "interval_minutes": { "type": "integer", "minimum": 5, "maximum": 1440 }
+          }
+        },
+        "crowdsec": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "firewall_bouncer": { "type": "boolean" }
+          }
+        },
+        "monitoring": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "alloy_enabled": { "type": "boolean" },
+            "loki_url": { "type": "string" },
+            "prometheus_remote_write_url": { "type": "string" },
+            "node_exporter_enabled": { "type": "boolean" },
+            "cadvisor_enabled": { "type": "boolean" }
+          }
+        },
+        "alerts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider"],
+          "properties": {
+            "provider": { "$ref": "#/$defs/alert_provider" },
+            "notify_new": { "type": "boolean" },
+            "notify_resolved": { "type": "boolean" },
+            "notify_scan_failure": { "type": "boolean" },
+            "reminder_hours": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "retention": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "report_days": { "type": "integer", "minimum": 1 },
+            "max_report_bytes": { "type": "integer", "minimum": 1048576 },
+            "max_pending_events": { "type": "integer", "minimum": 1 }
+          }
+        }
+      }
+    }
+  }
+}

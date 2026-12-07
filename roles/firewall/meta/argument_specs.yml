@@ -1,0 +1,16 @@
+---
+argument_specs:
+  main:
+    short_description: "Host firewall (UFW, IPv4+IPv6) with owned-state handling"
+    description: >-
+      Adds replacement access BEFORE removing old access; snapshots prior
+      owned state; never silently resets or flushes rules it does not own.
+      Never silently disables IPv6 (spec §8).
+    options:
+      fortlet:
+        type: dict
+        required: true
+      fortlet_firewall_apply:
+        type: bool
+        default: true
+        description: "False yields plan-only snapshot and diff report."

@@ -1,0 +1,6 @@
+---
+- name: Restart Alloy
+  become: true
+  ansible.builtin.systemd:
+    name: alloy
+    state: restarted

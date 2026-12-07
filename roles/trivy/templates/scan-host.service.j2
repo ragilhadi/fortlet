@@ -1,0 +1,16 @@
+[Unit]
+Description=Fortlet host vulnerability scan (rootfs)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart={{ fortlet_internal.app_dir }}/scan-host.sh
+Nice=15
+IOSchedulingClass=idle
+CPUQuota={{ fortlet.trivy.cpu_quota }}
+MemoryHigh={{ fortlet.trivy.memory_high }}
+MemoryMax={{ fortlet.trivy.memory_max }}
+TimeoutStartSec=2h
+UMask=0077
+PrivateTmp=false
+NoNewPrivileges=false

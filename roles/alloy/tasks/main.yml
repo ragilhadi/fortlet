@@ -1,0 +1,54 @@
+---
+- name: Assert that an operator-supplied Loki URL exists
+  ansible.builtin.assert:
+    that:
+      - fortlet.monitoring.loki_url | length > 0
+    fail_msg: >-
+      alloy_enabled=true requires an explicitly configured, authenticated
+      Loki endpoint; no unauthenticated public delivery and no automatic new
+      central service.
+
+- name: Install the signing key and signed Grafana APT repo (deb822)
+  become: true
+  ansible.builtin.deb822_repository:
+    name: grafana
+    types: deb
+    uris: "https://apt.grafana.com"
+    suites: stable
+    components: main
+    signed_by: "https://apt.grafana.com/gpg.key"
+    state: present
+
+- name: Install Alloy from the signed repo
+  become: true
+  ansible.builtin.apt:
+    name: "{{ fortlet_alloy_package }}"
+    state: present
+    update_cache: true
+    lock_timeout: 600
+
+- name: Render the Alloy config (journald + optional remote_write)
+  become: true
+  ansible.builtin.template:
+    src: alloy.config.j2
+    dest: /etc/alloy/config.alloy
+    mode: "0640"
+    owner: root
+    group: alloy
+  notify: Restart Alloy
+
+- name: Enable and start Alloy
+  become: true
+  ansible.builtin.systemd:
+    name: alloy
+    enabled: true
+    state: started
+
+- name: Verify Alloy health (read-only)
+  become: true
+  ansible.builtin.uri:
+    url: http://127.0.0.1:12345/metrics
+    status_code: 200
+  register: fortlet_alloy_health
+  retries: 3
+  delay: 5

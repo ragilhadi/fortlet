@@ -1,0 +1,74 @@
+---
+# Manual rollback (spec §19): restores ONLY Fortlet-owned SSH/firewall
+# snapshots taken during the failed transaction. Do not blanket-restore
+# stale state after unrelated changes; this playbook asks for the exact
+# scope via an extra var.
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet rollback (selective, Fortlet-owned state only)
+  hosts: all
+  become: true
+  serial: 1
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Require an explicit rollback scope
+      ansible.builtin.assert:
+        that:
+          - fortlet_rollback_scope | default('') in ['ssh', 'firewall', 'docker-forward']
+        fail_msg: >-
+          fortlet_rollback_scope must be ssh, firewall or docker-forward.
+          Access rollback is NOT an application or package rollback (not
+          supported automatically).
+
+    - name: Verify the snapshot for the requested scope exists
+      ansible.builtin.stat:
+        path: "{{ fortlet_internal.state_dir }}/{{ scope_file }}"
+      register: fortlet_rollback_snapshot
+      loop:
+        - {scope: ssh, suffix: ssh/}
+        - {scope: firewall, suffix: firewall/}
+        - {scope: docker-forward, suffix: firewall/docker-forward-before.txt}
+      loop_control:
+        label: "{{ item.scope }}"
+      when: fortlet_rollback_scope == item.scope
+      failed_when: not (fortlet_rollback_snapshot.stat.exists | default(false))
+
+- name: Fortlet rollback execution (access restore only)
+  hosts: all
+  become: true
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Restore the SSH state snapshot (scope ssh)
+      become: true
+      ansible.builtin.shell: |
+        set -euo pipefail
+        {{ fortlet_internal.state_dir }}/ssh-rollback.sh
+      args:
+        executable: /bin/bash
+      when: fortlet_rollback_scope == 'ssh'
+      changed_when: true
+      no_log: true
+
+    - name: Remove the Fortlet sshd drop-in when no pre-snapshot exists
+      become: true
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/fortlet.conf
+        state: absent
+      when: fortlet_rollback_scope == 'ssh'
+      register: fortlet_rollback_removed
+
+    - name: Reload sshd after restore
+      become: true
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded
+      when: fortlet_rollback_scope == 'ssh'

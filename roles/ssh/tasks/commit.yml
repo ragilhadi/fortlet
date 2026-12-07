@@ -1,0 +1,48 @@
+---
+# Commit: cancel the rollback only after independent verification passes.
+# Records a root-only receipt of policy hash, timestamps and test result.
+- name: Hash the committed sshd drop-in (root-only data)
+  become: true
+  ansible.builtin.command: sha256sum /etc/ssh/sshd_config.d/fortlet.conf
+  register: fortlet_policy_hash
+  changed_when: false
+
+- name: Record provisioning receipt before cancel
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/ssh/commit-receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      committed_utc={{ ansible_date_time.iso8601 }}
+      ssh_port={{ fortlet.ssh.port }}
+      admin_user={{ fortlet.admin.username }}
+      policy_hash={{ fortlet_policy_hash.stdout }}
+      verified_by=independent_controller_ssh
+      sudo_verified_nopasswd={{ fortlet_internal.allow_passwordless_sudo | default(false) }}
+
+- name: Restore the new policy drop-in to the rollback 'pre' slot (post-commit snapshot)
+  become: true
+  ansible.builtin.copy:
+    src: "{{ fortlet_internal.state_dir }}/ssh/next/fortlet.conf"
+    dest: "{{ fortlet_internal.state_dir }}/ssh/pre/fortlet.conf"
+    owner: root
+    group: root
+    mode: "0600"
+    remote_src: true
+
+- name: Stop and disable the rollback timer
+  become: true
+  ansible.builtin.systemd:
+    name: fortlet-rollback-sshd.timer
+    state: stopped
+    enabled: false
+    daemon_reload: true
+
+- name: Confirm the rollback timer is cancelled
+  become: true
+  # Read-only active-state query; the systemd module cannot assert inactive.
+  ansible.builtin.command: systemctl is-active fortlet-rollback-sshd.timer  # noqa: command-instead-of-module
+  register: fortlet_rollback_state
+  changed_when: false
+  failed_when: fortlet_rollback_state.stdout == "active"

@@ -1,0 +1,10 @@
+---
+argument_specs:
+  main:
+    short_description: "Fortlet preflight: read-only validation gate"
+    author: fortlet
+    options:
+      fortlet:
+        type: dict
+        required: true
+        description: "Complete, validated fortlet configuration."

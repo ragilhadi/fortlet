@@ -1,0 +1,86 @@
+---
+# Snapshot the pre-change forwarding policy (root-only, data not executed).
+- name: Snapshot existing FORTLET + DOCKER-USER forwarding chains (ip4)
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    iptables-save -t filter \
+      | grep -E 'DOCKER-USER|{{ fortlet_df_chain }}' || true
+    ip6tables-save -t filter \
+      | grep -E 'DOCKER-USER|{{ fortlet_df_chain6 }}' || true
+  args:
+    executable: /bin/bash
+  register: fortlet_df_snapshot
+  changed_when: false
+
+- name: Persist pre-change forwarding snapshot
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/firewall/docker-forward-before.txt"
+    mode: "0600"
+    content: "{{ fortlet_df_snapshot.stdout }}"
+
+- name: Render the FORTLET-DOCKER rule script (root-owned, 0700)
+  become: true
+  ansible.builtin.template:
+    src: fortlet-docker-firewall.sh.j2
+    dest: "{{ fortlet_internal.app_dir }}/fortlet-docker-firewall.sh"
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install the ordering systemd unit
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/fortlet-docker-firewall.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Fortlet Docker forwarding policy (idempotent re-apply)
+      Wants=docker.service
+      After=docker.service ufw.service network-online.target
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      # The script is root-owned and installed by Fortlet only; it validates
+      # its inputs and re-applies only Fortlet-owned chains.
+      ExecStart={{ fortlet_internal.app_dir }}/fortlet-docker-firewall.sh apply
+      ExecStop={{ fortlet_internal.app_dir }}/fortlet-docker-firewall.sh verify
+      UMask=0077
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Pull the policy unit in from docker.service (Wants, no ordering cycle)
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/fortlet-ordering.conf
+    mode: "0644"
+    content: |
+      [Unit]
+      # Reconcile Fortlet-owned chains after Docker (re)start and reboot.
+      Wants=fortlet-docker-firewall.service
+
+- name: Apply the FORTLET-DOCKER policy now
+  become: true
+  ansible.builtin.command: >-
+    {{ fortlet_internal.app_dir }}/fortlet-docker-firewall.sh apply
+  register: fortlet_df_apply
+  changed_when: fortlet_df_apply.stdout != ""
+  no_log: true
+
+- name: Verify the effective chain ordering after apply
+  become: true
+  ansible.builtin.command: >-
+    {{ fortlet_internal.app_dir }}/fortlet-docker-firewall.sh verify
+  register: fortlet_df_verify
+  changed_when: false
+  # Independent verification fails closed; the chain evidence is data.
+  failed_when: fortlet_df_verify.rc != 0
+
+- name: Enable the forwarding policy unit
+  become: true
+  ansible.builtin.systemd:
+    name: fortlet-docker-firewall.service
+    enabled: true
+    daemon_reload: true
+    state: started

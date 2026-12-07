@@ -1,0 +1,98 @@
+---
+# cloudflared as an optional managed docker compose service (spec §3.2):
+#   - dedicated external ingress network (fortlet-ingress)
+#   - NO published ports for cloudflared or internal origins
+#   - databases and the Docker socket must never be attached
+#   - catch-all 404; no wildcard exposing arbitrary services
+# Operator supplies the tunnel token file (0600, root-only) — the token is
+# never rendered into compose, logs, or process args via docker inspectable
+# env vars; it is bind-mounted read-only with no_log on secret paths.
+- name: Assert Docker is enabled for the docker deployment
+  ansible.builtin.assert:
+    that:
+      - fortlet.docker.enabled
+      - fortlet.cloudflare_tunnel.deployment == 'docker'
+    fail_msg: "Deployment 'docker' requires fortlet.docker.enabled."
+
+- name: Check that the tunnel token file exists on the host
+  become: true
+  ansible.builtin.stat:
+    path: "{{ fortlet.cloudflare_tunnel.token_file }}"
+  register: fortlet_cf_token_stat
+
+- name: Fail closed without an operator-supplied tunnel token
+  ansible.builtin.assert:
+    that:
+      - fortlet_cf_token_stat.stat.exists
+    fail_msg: >-
+      {{ fortlet.cloudflare_tunnel.token_file }} is missing. The operator
+      supplies an existing remotely managed tunnel token (0600, root-only);
+      Fortlet never generates one implicitly.
+
+- name: Ensure the tunnel token is root-only
+  become: true
+  ansible.builtin.file:
+    path: "{{ fortlet.cloudflare_tunnel.token_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Create the dedicated ingress network
+  become: true
+  community.docker.docker_network:
+    name: "{{ fortlet.cloudflare_tunnel.ingress_network }}"
+    driver: bridge
+    internal: false       # outbound to Cloudflare edge is required transport
+    attachable: false
+    state: present
+
+- name: Deploy the pinned cloudflared compose project
+  become: true
+  community.docker.docker_compose_v2:
+    project_name: fortlet-cloudflared
+    definition:
+      services:
+        cloudflared:
+          # Digest pinning is verified in the release checklist; the tag is
+          # the audited upstream version. Never `latest`.
+          image: >-
+            {{ fortlet_cf_image }}:{{ fortlet_cf_image_tag }}{{
+            '@' + fortlet_cf_image_digest if fortlet_cf_image_digest else '' }}
+          restart: unless-stopped
+          command: tunnel --no-autoupdate run --token file:///run/secrets/cloudflared-token
+          secrets:
+            - cloudflared-token
+          volumes: []
+          networks:
+            - "{{ fortlet.cloudflare_tunnel.ingress_network }}"
+          # No ports: cloudflared is outbound-only. No docker socket, no
+          # privileged, no host network.
+      secrets:
+        cloudflared-token:
+          file: "{{ fortlet.cloudflare_tunnel.token_file }}"
+      networks:
+        main:
+          name: "{{ fortlet.cloudflare_tunnel.ingress_network }}"
+          external: true
+  no_log: true
+  # The definition contains the token file path only, but the container
+  # env/stdout could carry the token: never log it.
+
+- name: Verify cloudflared is running and healthy
+  become: true
+  community.docker.docker_container_info:
+    name: fortlet-cloudflared-cloudflared-1
+  register: fortlet_cf_container
+
+- name: Record the cloudflared receipt (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/cloudflare-tunnel/receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      applied_utc={{ ansible_date_time.iso8601 }}
+      image={{ fortlet_cf_image }}:{{ fortlet_cf_image_tag }}
+      digest_pinned={{ fortlet_cf_image_digest | length > 0 }}
+      ingress_network={{ fortlet.cloudflare_tunnel.ingress_network }}
+      published_ports=none

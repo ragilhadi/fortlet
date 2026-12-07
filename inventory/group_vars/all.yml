@@ -1,0 +1,7 @@
+---
+# Site-wide controller settings. Secrets belong in an Ansible Vault or a
+# controller-provided secret file; never commit vaulted content unencrypted.
+fortlet_controller:
+  profiles_dir: ../profiles
+  schema_dir: ../schemas
+  state_root: /etc/fortlet

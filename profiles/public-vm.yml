@@ -1,0 +1,13 @@
+---
+# Network preset: public-vm. Lists REPLACE. Do not set both
+# public_source_policy policies at once; merge is exact replacement.
+fortlet:
+  network_profile: public-vm
+  ssh:
+    public_source_policy: any_key_authenticated
+    allowed_cidrs: []
+  firewall:
+    public_tcp_ports: [443]
+    public_udp_ports: []
+    allow_direct_lan_services: false
+    ipv6: true

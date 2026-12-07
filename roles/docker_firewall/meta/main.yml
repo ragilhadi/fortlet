@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: docker_firewall
+  author: fortlet
+  description: "Fortlet Docker forwarding-chain protection, persistence, exposure audit"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

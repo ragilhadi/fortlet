@@ -1,0 +1,9 @@
+---
+fortlet_internal:
+  allow_passwordless_sudo: false
+  # Controller path used for the INDEPENDENT verification connection only.
+  # Must correspond to a key already authorized on the target; no new key is
+  # staged by this file. Host identity is verified by known_hosts; this file
+  # NEVER passes UserKnownHostsFile=/dev/null or StrictHostKeyChecking=no.
+  verify_ssh_key: ""
+  verify_ssh_timeout_seconds: 20

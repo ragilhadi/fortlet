@@ -1,0 +1,13 @@
+{
+  "Artifact": {"ID": "sha256:decafbad", "Name": "app:example", "RepoTags": ["app:example"]},
+  "Results": [
+    {
+      "Target": "app (bookworm)",
+      "Vulnerabilities": [
+        {"VulnerabilityID": "CVE-2026-9999", "PkgName": "curl",
+         "InstalledVersion": "8.8", "FixedVersion": "8.9",
+         "Status": "fixed", "Severity": "CRITICAL"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+[Unit]
+Description=Fortlet Lynis weekly audit schedule
+[Timer]
+OnCalendar={{ fortlet.lynis.schedule }}
+RandomizedDelaySec=30min
+Persistent=true
+[Install]
+WantedBy=timers.target

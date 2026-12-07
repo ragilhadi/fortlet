@@ -1,0 +1,122 @@
+---
+# Firewall role. Order of operations (spec §7.8):
+# 1. snapshot   2. add replacement access    3. set policy
+# (old access is left intact; UFW never flushes unrelated tables)
+- name: Inventory pre-existing UFW state (read-only)
+  become: true
+  ansible.builtin.command: ufw status verbose
+  register: fortlet_fw_ufw_before
+  changed_when: false
+
+- name: Persist the pre-change UFW snapshot (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/firewall/ufw-before.txt"
+    mode: "0600"
+    content: "{{ fortlet_fw_ufw_before.stdout }}"
+
+- name: Set UFW default policy (deny incoming, allow outgoing)
+  become: true
+  community.general.ufw:
+    default: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - {direction: incoming, policy: deny}
+    - {direction: outgoing, policy: allow}
+
+- name: Enable UFW (idempotent, no reset)
+  become: true
+  community.general.ufw:
+    state: enabled
+
+- name: Allow SSH replacement access FIRST (before any removal)
+  become: true
+  community.general.ufw:
+    rule: limit
+    port: "{{ fortlet.ssh.port }}"
+    proto: tcp
+    comment: fortlet-ssh-replacement
+  when: fortlet.network_profile == 'public-vm'
+
+- name: Allow SSH over the tailnet interface only (home)
+  become: true
+  community.general.ufw:
+    rule: allow
+    interface_in: tailscale0
+    port: "{{ fortlet.ssh.port }}"
+    proto: tcp
+    comment: fortlet-ssh-tailnet
+  when:
+    - fortlet.network_profile == 'home-server'
+    - fortlet.tailscale.enabled
+
+- name: Close SSH on physical interfaces (home profile)
+  become: true
+  community.general.ufw:
+    rule: deny
+    interface_in: "{{ item }}"
+    port: "{{ fortlet.ssh.port }}"
+    proto: tcp
+    comment: fortlet-ssh-lan-deny
+  loop: "{{ fortlet_firewall_external_interfaces }}"
+  when:
+    - fortlet.network_profile == 'home-server'
+    - fortlet_firewall_external_interfaces | length > 0
+  no_log: true
+
+- name: Allow source-restricted SSH CIDRs (public, optional)
+  become: true
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item }}"
+    port: "{{ fortlet.ssh.port }}"
+    proto: tcp
+    comment: fortlet-ssh-allowlist
+  loop: "{{ fortlet.ssh.allowed_cidrs }}"
+  when:
+    - fortlet.ssh.public_source_policy == 'allowlist'
+    - fortlet.ssh.allowed_cidrs | length > 0
+  no_log: true
+
+- name: Allow public TCP ports (profile-driven)
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+    comment: fortlet-public-tcp
+  loop: "{{ fortlet.firewall.public_tcp_ports }}"
+  when: fortlet.firewall.public_tcp_ports | length > 0
+
+- name: Allow public UDP ports (profile-driven)
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: udp
+    comment: fortlet-public-udp
+  loop: "{{ fortlet.firewall.public_udp_ports }}"
+  when: fortlet.firewall.public_udp_ports | length > 0
+
+- name: Snapshot post-apply UFW state
+  become: true
+  ansible.builtin.command: ufw status verbose
+  register: fortlet_fw_ufw_after
+  changed_when: false
+
+- name: Compute the firewall policy hash (root-only data)
+  become: true
+  ansible.builtin.command: sha256sum /etc/ufw/user.rules /etc/ufw/user6.rules
+  register: fortlet_fw_policy_hash
+  changed_when: false
+
+- name: Record firewall policy hash receipt
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/firewall/receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      applied_utc={{ ansible_date_time.iso8601 }}
+      ipv6={{ fortlet.firewall.ipv6 }}
+      ufw_policy_hash={{ fortlet_fw_policy_hash.stdout | join(' ') }}

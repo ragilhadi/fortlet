@@ -1,0 +1,8 @@
+[Unit]
+Description=Fortlet alert delivery (bounded retry queue)
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {{ fortlet_internal.app_dir }}/notify.py --provider {{ fortlet.alerts.provider }} --reminder-hours {{ fortlet.alerts.reminder_hours }}
+# Secrets are delivered only via EnvironmentFile with 0600 root ownership.
+EnvironmentFile=-{{ fortlet_internal.etc_dir }}/secrets/notify.env
+UMask=0077

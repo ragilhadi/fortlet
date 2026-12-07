@@ -1,0 +1,117 @@
+---
+# common role tasks: minimal packages, timezone, time sync, AppArmor status
+# check, root-only state directories, signed APT sources (default repos only).
+# Read-only on developer machines is NOT supported: this role always assumes a
+# managed disposable host.
+- name: Assert supported OS
+  tags: [always]
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == "Ubuntu"
+      - ansible_facts.distribution_version in ["24.04"]
+      - ansible_facts.architecture in ["x86_64", "aarch64"]
+    fail_msg: >-
+      Unsupported OS/architecture: {{ ansible_facts.distribution }}
+      {{ ansible_facts.distribution_version }} {{ ansible_facts.architecture }}.
+      Fortlet v1 targets Ubuntu 24.04 on amd64/arm64.
+
+- name: Ensure AppArmor is active and enforcing
+  tags: [always]
+  ansible.builtin.stat:
+    path: /sys/module/apparmor/parameters/enforcing
+  register: fortlet_apparmor_param
+
+- name: Read AppArmor enforcing status
+  tags: [always]
+  ansible.builtin.command: >-
+    cat /sys/module/apparmor/parameters/enforcing
+  register: fortlet_apparmor_enforcing
+  changed_when: false
+  when: fortlet_apparmor_param.stat.exists
+
+- name: Abort if AppArmor is missing (do not disable it)
+  tags: [always]
+  ansible.builtin.assert:
+    that:
+      - fortlet_apparmor_param.stat.exists | default(false)
+      - fortlet_apparmor_enforcing.stdout is defined
+    fail_msg: >-
+      AppArmor is not active. Fortlet never disables AppArmor; fix the host
+      before provisioning.
+
+- name: Ensure root-owned state directories
+  become: true
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    -
+      path: "{{ fortlet_internal.etc_dir }}"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.etc_dir }}/secrets"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.state_dir }}"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.app_dir }}"
+      mode: "0750"
+    - {path: "/var/lib/fortlet", mode: "0700"}
+    -
+      path: "{{ fortlet_internal.reports_dir }}"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.data_state_dir }}"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.queue_dir }}"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.cache_dir }}"
+      mode: "0700"
+    -
+      path: "{{ fortlet_internal.run_dir }}"
+      mode: "0755"
+
+- name: Install minimal packages from signed Ubuntu origins only
+  become: true
+  ansible.builtin.apt:
+    name:
+      - unattended-upgrades
+      - cron
+      - gnupg
+      - apparmor
+      - python3-yaml
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+    lock_timeout: 300
+
+- name: Set timezone (validated upstream)
+  become: true
+  community.general.timezone:
+    name: "{{ fortlet.timezone }}"
+
+- name: Ensure systemd timesyncd is enabled for time sync
+  become: true
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    enabled: true
+    state: started
+
+- name: Verify time is synchronized (read-only gate)
+  ansible.builtin.command: timedatectl show --property=NTPSynchronized --value
+  register: fortlet_time_sync
+  changed_when: false
+
+- name: Fail if time is not synchronized
+  ansible.builtin.assert:
+    that:
+      - fortlet_time_sync.stdout == "yes"
+    fail_msg: >-
+      Time synchronization is not active; scanners use UTC timestamps and
+      certificate checks depend on accurate time.

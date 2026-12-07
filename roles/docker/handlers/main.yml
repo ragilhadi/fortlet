@@ -1,0 +1,10 @@
+---
+# Spec §5: no blanket prune or daemon restart; this handler exists so a
+# daemon.json change cannot silently go unapplied, and it is only notified
+# by that file's task. Restart, not prune, and never touches containers.
+- name: Restart docker (config change only; not blanket)
+  become: true
+  ansible.builtin.systemd:
+    name: docker.service
+    state: restarted
+  listen: [Restart docker (config change only; not blanket)]

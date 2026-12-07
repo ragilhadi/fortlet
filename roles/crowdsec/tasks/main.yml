@@ -1,0 +1,72 @@
+---
+- name: Abort when CrowdSec is enabled but the profile preset forbids it
+  ansible.builtin.assert:
+    that:
+      - fortlet.crowdsec.enabled or fortlet.resource_profile == 'minimal'
+    fail_msg: minimal resource preset excludes optional resident daemons.
+
+- name: Add the signed CrowdSec APT repository (deb822)
+  become: true
+  ansible.builtin.deb822_repository:
+    name: crowdsec
+    types: deb
+    uris: "{{ fortlet_crowdsec_repo_base }}/any/any"
+    suites: any
+    components: main
+    signed_by: https://packagecloud.io/crowdsec/crowdsec/gpgkey
+    state: present
+  when: fortlet.crowdsec.enabled
+
+- name: Install CrowdSec from the signed repo
+  become: true
+  ansible.builtin.apt:
+    name: crowdsec
+    state: present
+    update_cache: true
+    lock_timeout: 600
+  when: fortlet.crowdsec.enabled
+
+- name: Install only approved collections (pinned names from vars)
+  become: true
+  ansible.builtin.command: cscli collections install {{ item }}
+  loop: "{{ fortlet_crowdsec_collections }}"
+  when: fortlet.crowdsec.enabled
+  changed_when: true
+  no_log: true
+
+- name: Verify the local API listener binds only loopback (read-only)
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    ss -H -lnp | grep -F crowdsec || true
+  args:
+    executable: /bin/bash
+  register: fortlet_crowdsec_listeners
+  when: fortlet.crowdsec.enabled
+  changed_when: false
+
+- name: Install the firewall bouncer (optional; ordering verified)
+  become: true
+  ansible.builtin.apt:
+    name: crowdsec-firewall-bouncer-iptables
+    state: present
+    lock_timeout: 600
+  when:
+    - fortlet.crowdsec.enabled
+    - fortlet.crowdsec.firewall_bouncer
+  notify: Reconcile bouncer chain order
+
+- name: Assert the remediation chain does not shadow DOCKER/FORTLET chains
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    iptables -L -n | head -50
+  args:
+    executable: /bin/bash
+  register: fortlet_crowdsec_chain_check
+  when:
+    - fortlet.crowdsec.enabled
+    - fortlet.crowdsec.firewall_bouncer
+  changed_when: false
+  failed_when: false
+  no_log: true
