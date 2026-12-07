@@ -1,0 +1,8 @@
+[Unit]
+Description=Fortlet image vulnerability scan schedule
+[Timer]
+OnCalendar={{ fortlet.trivy.image_schedule }}
+RandomizedDelaySec=10min
+Persistent=true
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+---
+argument_specs:
+  main:
+    short_description: "Safe administrator and key staging (spec §7.3)"
+    options:
+      fortlet:
+        type: dict
+        required: true

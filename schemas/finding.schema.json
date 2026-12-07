@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fortlet.dev/schemas/finding.schema.json",
+  "title": "Fortlet normalized finding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "host_id", "source", "finding_id",
+    "check_id", "severity", "status", "scan_id"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "host_id": { "type": "string", "minLength": 1 },
+    "source": {
+      "enum": [
+        "trivy-host", "trivy-image", "lynis", "posture",
+        "crowdsec", "ssh", "firewall", "updates"
+      ]
+    },
+    "finding_id": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "Stable fingerprint over canonical fields; excludes timestamps and mutable severity."
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["host", "image", "container", "service", "config"] },
+        "id": { "type": "string" },
+        "display": { "type": "string" }
+      }
+    },
+    "check_id": { "type": "string", "minLength": 1 },
+    "package": { "type": "string" },
+    "installed_version": { "type": "string" },
+    "fixed_version": { "type": "string" },
+    "severity": { "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL", "INFO", "UNKNOWN"] },
+    "status": { "enum": ["new", "open", "resolved", "suppressed", "unknown"] },
+    "first_seen": {
+      "description": "Set when persisted by the state store; absent in raw normalized output.",
+      "type": "string", "format": "date-time"
+    },
+    "last_seen": {
+      "description": "Set when persisted by the state store.",
+      "type": "string", "format": "date-time"
+    },
+    "remediation": { "type": "string" },
+    "scan_id": { "type": "string", "minLength": 1 },
+    "suppressed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reason": { "type": "string" },
+        "owner": { "type": "string" },
+        "expires": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+---
+# Full staged SSH transaction (spec §7.7):
+# 1. snapshot -> 2. stage -> 3. validate -> 4. arm rollback ->
+# 5. apply -> 6. verify independently -> 7. commit
+# If verification fails: current access is unchanged and rollback is armed.
+- name: Snapshot current state
+  ansible.builtin.include_tasks: snapshot.yml
+
+- name: Stage and validate the replacement policy
+  ansible.builtin.include_tasks: stage.yml
+
+- name: Arm the rollback timer BEFORE any access change
+  ansible.builtin.include_tasks: arm_rollback.yml
+
+- name: Apply the staged policy
+  ansible.builtin.include_tasks: apply.yml
+
+- name: Verify replacement access from an independent connection
+  ansible.builtin.include_tasks: verify.yml
+
+- name: Commit (cancel rollback) ONLY after verification succeeded
+  ansible.builtin.include_tasks: commit.yml

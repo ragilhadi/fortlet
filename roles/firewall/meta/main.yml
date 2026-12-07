@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: firewall
+  author: fortlet
+  description: "Fortlet host firewall policy with owned-state snapshots and rollback"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

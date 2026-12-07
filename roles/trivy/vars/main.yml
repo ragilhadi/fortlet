@@ -1,0 +1,4 @@
+fortlet_trivy_repo_base: "https://aquasecurity.github.io/trivy-repo/deb"
+fortlet_trivy_keyrings: /usr/share/keyrings/aquasecurity-trivy.gpg
+fortlet_trivy_packages:
+  - trivy

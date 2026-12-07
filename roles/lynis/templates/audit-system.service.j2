@@ -1,0 +1,14 @@
+[Unit]
+Description=Fortlet Lynis system audit
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart={{ fortlet_internal.app_dir }}/audit-system.sh
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryHigh=384M
+MemoryMax=768M
+TimeoutStartSec=1h
+UMask=0077

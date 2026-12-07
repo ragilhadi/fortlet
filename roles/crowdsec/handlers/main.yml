@@ -1,0 +1,6 @@
+---
+- name: Reconcile bouncer chain order
+  become: true
+  ansible.builtin.systemd:
+    name: crowdsec-firewall-bouncer
+    state: restarted

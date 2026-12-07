@@ -1,0 +1,18 @@
+fortlet_docker_repo_url: "https://download.docker.com/linux/ubuntu"
+fortlet_docker_repo_key_url: "https://download.docker.com/linux/ubuntu/gpg"
+fortlet_docker_keyring: /usr/share/keyrings/docker-ce.asc
+fortlet_docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+
+# daemon.json content. NO iptables=false: Fortlet v1 keeps Docker's iptables
+# integration and never flushes global tables (spec §8). No address-pool
+# overrides: adoption on hosts with existing Docker state must not surprise.
+fortlet_docker_daemon_config:
+  log-driver: json-file
+  log-opts:
+    max-size: "{{ fortlet.docker.log_max_size }}"
+    max-file: "{{ fortlet.docker.log_max_files | string }}"

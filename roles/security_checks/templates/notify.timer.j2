@@ -1,0 +1,8 @@
+[Unit]
+Description=Fortlet alert retry timer (bounded)
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+[Install]
+WantedBy=timers.target

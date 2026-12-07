@@ -1,0 +1,24 @@
+---
+# Reload SSH. Handles both ssh.service and Ubuntu's ssh.socket activation
+# (spec §7.7). Reload, never restart unless the socket unit is in play.
+- name: Detect the SSH activation unit (socket vs service)
+  become: true
+  ansible.builtin.stat:
+    path: /lib/systemd/system/ssh.socket
+  register: fortlet_ssh_socket_unit
+
+- name: Install staged sshd drop-in
+  become: true
+  ansible.builtin.copy:
+    src: "{{ fortlet_internal.state_dir }}/ssh/next/fortlet.conf"
+    dest: /etc/ssh/sshd_config.d/fortlet.conf
+    owner: root
+    group: root
+    mode: "0600"
+    remote_src: true
+  notify:
+    - Reload ssh
+    - Restart ssh socket
+
+- name: Flush handlers so the effective policy is applied
+  ansible.builtin.meta: flush_handlers

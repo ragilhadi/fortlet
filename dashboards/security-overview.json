@@ -1,0 +1,77 @@
+{
+  "title": "Fortlet security overview",
+  "uid": "fortlet-overview",
+  "schemaVersion": 39,
+  "editable": true,
+  "tags": ["fortlet"],
+  "refresh": "1m",
+  "templating": {
+    "list": [
+      {
+        "name": "DS_LOKI",
+        "label": "Loki datasource",
+        "type": "datasource",
+        "query": "loki",
+        "current": {},
+        "hide": 2
+      },
+      {
+        "name": "host",
+        "label": "Host",
+        "type": "query",
+        "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+        "query": "label_values(component=\"fortlet\", host)",
+        "definition": "label_values(component=\"fortlet\", host)"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Host coverage (hosts seen in window)",
+      "gridPos": {"x": 0, "y": 0, "w": 4, "h": 5},
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "targets": [{
+        "expr": "sum(count_over_time({component=\"fortlet\", host=~\"$host\"}[$__range]))",
+        "queryType": "instant"
+      }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Findings by severity and source",
+      "gridPos": {"x": 4, "y": 0, "w": 10, "h": 8},
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "targets": [{
+        "expr": "summary_over_time({component=\"fortlet\", host=~\"$host\", severity=~\"HIGH|CRITICAL\"}[$__range])"
+      }]
+    },
+    {
+      "type": "timeseries",
+      "title": "New and resolved findings trend",
+      "gridPos": {"x": 14, "y": 0, "w": 10, "h": 8},
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "targets": [{
+        "expr": "sum_over_time({component=\"fortlet\", host=~\"$host\", event_type=~\"finding_(new|resolved)\"}[$__range])"
+      }]
+    },
+    {
+      "type": "stat",
+      "title": "Reboot required",
+      "gridPos": {"x": 0, "y": 5, "w": 4, "h": 4},
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "targets": [{
+        "expr": "sum(count_over_time({component=\"fortlet\", host=~\"$host\", event=\"reboot_required\"}[$__range]))"
+      }]
+    },
+    {
+      "type": "table",
+      "title": "Recent scanner failures and DB staleness",
+      "gridPos": {"x": 4, "y": 8, "w": 12, "h": 8},
+      "datasource": { "type": "loki", "uid": "${DS_LOKI}" },
+      "targets": [{
+        "expr": "{component=\"fortlet\", host=~\"$host\"} | json | event_type=\"scan_state_updated\" | run_status!=`success`",
+        "format": "table"
+      }]
+    }
+  ]
+}

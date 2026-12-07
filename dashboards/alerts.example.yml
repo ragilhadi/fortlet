@@ -1,0 +1,38 @@
+---
+# Example Grafana alerting rules provisioned against the operator's own
+# remote Loki. No datasource UID, domain, or token is hardcoded. Alert on
+# scan freshness/heartbeat, not only on findings (spec §15).
+apiVersion: 1
+groups:
+  - name: fortlet-security
+    interval: 1m
+    rules:
+      - title: fortlet scanner heartbeat missing
+        condition: B and C
+        for: 2h
+        data:
+          - refId: A
+            relativeTimeRange: {from: 6h, to: 0}
+            datasourceUid: FORTLET_LOKI
+            model:
+              expr: '{component="fortlet", event="scan_complete"}'
+              queryType: instant
+          - refId: B
+            relativeTimeRange: {from: 6h, to: 0}
+            datasourceUid: FORTLET_LOKI
+            model:
+              expr: sum by (host) (count_over_time({component="fortlet", event="scan_complete"}[6h]))
+              queryType: instant
+          - refId: C
+            model: {conditions: []}
+        annotations:
+          summary: "No Fortlet scan heartbeat from {{$labels.host}} in the window"
+      - title: new CRITICAL finding (deduplicated by journald event)
+        condition: B
+        for: 0m
+        data:
+          - refId: A
+            datasourceUid: FORTLET_LOKI
+            model:
+              expr: '{component="fortlet", severity="CRITICAL", event="scan_state_updated"}'
+              queryType: range

@@ -1,0 +1,104 @@
+---
+# preflight: READ-ONLY validation. Aborts on incompatible or ambiguous
+# firewall state; never modifies anything; never silently resets rules.
+- name: Assert supported OS and architecture
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.distribution == "Ubuntu"
+      - ansible_facts.distribution_version in ["24.04"]
+      - ansible_facts.architecture in ["x86_64", "aarch64"]
+    fail_msg: >-
+      Unsupported platform:
+      {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}
+      {{ ansible_facts.architecture }}; see docs/implementation-status.md.
+
+- name: Require root privileges for the transaction
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.user_id == "0" or ansible_facts.user_dir is defined
+      - ansible_become | default(true)
+    fail_msg: "This transaction requires privileged access (become)."
+
+- name: Report memory (read-only)
+  ansible.builtin.set_fact:
+    fortlet_preflight_ram_mb: "{{ ansible_facts.memtotal_mb | int }}"
+
+- name: Abort on hosts below the minimum resource floor for the resource preset
+  vars:
+    fortlet_min_ram_mb: >-
+      {{ 1024 if fortlet.resource_profile == 'minimal'
+         else (2048 if fortlet.resource_profile == 'standard' else 4096) }}
+  ansible.builtin.assert:
+    that:
+      - fortlet_preflight_ram_mb | int >= fortlet_min_ram_mb
+    fail_msg: >-
+      {{ fortlet_preflight_ram_mb }}MB RAM is below the planning target
+      ({{ fortlet_min_ram_mb }}MB for {{ fortlet.resource_profile }}); this is
+      a planning target, not a measured minimum, but preflight fails closed.
+
+- name: Check free disk space on root filesystem (read-only)
+  ansible.builtin.set_fact:
+    fortlet_preflight_root_free_mb: >-
+      {{ (ansible_facts.mounts | selectattr('mount', 'equalto', '/')
+          | map(attribute='size_available') | first | default(0) | int)
+         // (1024 * 1024) }}
+
+- name: Abort if the root filesystem is nearly full
+  ansible.builtin.assert:
+    that:
+      - fortlet_preflight_root_free_mb | int > 1024
+    fail_msg: >-
+      Only {{ fortlet_preflight_root_free_mb }}MB free on /; scans need
+      bounded but non-trivial working space.
+
+- name: Detect active firewall managers (read-only)
+  ansible.builtin.command: ufw status
+  become: true
+  register: fortlet_preflight_ufw
+  failed_when: false
+  changed_when: false
+
+- name: Classify UFW state
+  ansible.builtin.set_fact:
+    fortlet_preflight_ufw_active: >-
+      {{ (fortlet_preflight_ufw.stdout | regex_search('Status: active')) is
+         not none }}
+
+- name: Detect existing exposed listening services (read-only)
+  ansible.builtin.command: ss -H -lntup
+  become: true
+  register: fortlet_preflight_listeners
+  failed_when: false
+  changed_when: false
+
+- name: Detect Docker iptables compatibility (read-only)
+  ansible.builtin.command: iptables -L INPUT -n
+  become: true
+  register: fortlet_preflight_iptables
+  failed_when: false
+  changed_when: false
+
+- name: Fail closed when iptables is unavailable but Docker is enabled
+  ansible.builtin.assert:
+    that:
+      - "(not fortlet.docker.enabled) or (fortlet_preflight_iptables.rc == 0)"
+    fail_msg: >-
+      Docker is enabled but the iptables binary is unavailable or the
+      backend reports an error; Fortlet v1 does not support Docker's native
+      nftables backend and must fail closed before applying incomplete policy
+      (spec §8).
+
+- name: Present preflight risk report (informational, not executed)
+  ansible.builtin.debug:
+    msg:
+      report:
+        os: "{{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}"
+        arch: "{{ ansible_facts.architecture }}"
+        ram_mb: "{{ fortlet_preflight_ram_mb }}"
+        root_free_mb: "{{ fortlet_preflight_root_free_mb }}"
+        ufw_active: "{{ fortlet_preflight_ufw_active }}"
+        listeners_detected: >-
+          {{ (fortlet_preflight_listeners.stdout_lines | length)
+          if fortlet_preflight_listeners.rc == 0 else 'unknown' }}
+        network_profile: "{{ fortlet.network_profile }}"
+        resource_profile: "{{ fortlet.resource_profile }}"

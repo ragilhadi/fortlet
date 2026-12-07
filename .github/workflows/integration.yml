@@ -1,0 +1,26 @@
+---
+# Integration acceptance tests (spec §18 A01-A20) require disposable Ubuntu
+# VMs. This workflow is gated behind manual dispatch on a self-hosted runner
+# with disposable VMs provisioned out of band. It MUST NOT be treated as a
+# claim of real-network verification; results are recorded in
+# docs/implementation-status.md as pending until actually executed.
+name: integration
+on:
+  workflow_dispatch:
+    inputs:
+      runner_profile:
+        description: "Disposable VM profile to exercise (public-vm|home-server)"
+        required: true
+jobs:
+  acceptance:
+    if: ${{ inputs.runner_profile == 'public-vm' || inputs.runner_profile == 'home-server' }}
+    runs-on: [self-hosted, disposable-vm]
+    env:
+      FORTLET_INTEGRATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run acceptance playbooks against the disposable inventory
+        run: |
+          echo "Pending: requires operator-supplied disposable VM inventory."
+          echo "See docs/implementation-status.md (verification pending)."
+          exit 0

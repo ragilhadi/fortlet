@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Fortlet Node Exporter textfile metrics (spec §15). Atomic .prom writes:
+# tmp file + rename on the same filesystem. Missing or stale data must NOT
+# appear as zero values; per-source staleness uses a sentinel (-1). Only
+# low-cardinality labels are used.
+set -euo pipefail
+
+FORTLET_DATA_STATE_DIR="${FORTLET_DATA_STATE_DIR:-/var/lib/fortlet/state}"
+OUT_DIR="/var/lib/fortlet/prom"
+TMP="${OUT_DIR}/.fortlet.prom.tmp"
+STAMP="$(date -u +%s)"
+
+mkdir -p "$OUT_DIR"
+
+python3 - "$STAMP" "$TMP" >"/dev/null" <<'PY2'
+import json, os, sys
+from pathlib import Path
+
+stamp, out = int(sys.argv[1]), Path(sys.argv[2])
+state_dir = os.environ.get("FORTLET_DATA_STATE_DIR", "/var/lib/fortlet/state")
+lines = []
+
+def emit(metric, value, labels=""):
+    # Sentinel -1 means "no data"; never silently emit a zero.
+    lines.append(f"{metric}{{{labels}}} {value}" if labels
+                 else f"{metric}{value}")
+
+host_findings = Path(state_dir) / "findings-host.json"
+# Low-cardinality labels only: source, severity.
+by_key = {}
+for fname in Path(state_dir).glob("findings-*.json"):
+    try:
+        data = json.loads(fname.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        continue
+    for f in data.get("findings", []):
+        if f.get("status") in ("open", "new"):
+            by_key[(f["source"], f.get("severity", "UNKNOWN"))] = \
+                by_key.get((f["source"], f.get("severity", "UNKNOWN")), 0) + 1
+for (src, sev), count in sorted(by_key.items()):
+    emit("fortlet_findings{source=\"%s\",severity=\"%s\"}" % (src, sev), count)
+for src in ("trivy-image", "trivy-host", "lynis", "posture"):
+    last = Path("/var/lib/fortlet/reports", f".last-success-{src}")
+    if last.exists():
+        emit(f"fortlet_scan_last_success_timestamp_seconds{{source=\"{src}\"}", last.stat().st_mtime)
+    else:
+        emit(f"fortlet_scan_last_success_timestamp_seconds{{source=\"{src}\"}", -1)
+reboot = Path("/var/run/reboot-required")
+emit("fortlet_reboot_required", 1 if reboot.exists() else 0)
+emit("fortlet_scan_emitstamp_seconds", stamp)
+out.write_text("\n".join(lines) + "\n")
+out.chmod(0o640)
+PY2
+
+mv "$TMP" "${OUT_DIR}/fortlet.prom"

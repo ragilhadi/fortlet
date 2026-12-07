@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: trivy
+  author: fortlet
+  description: "Fortlet Trivy install, scanner scripts, timers, normalized reports"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

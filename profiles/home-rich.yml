@@ -1,0 +1,13 @@
+---
+# Resource preset: home-rich. Planning target 4 GiB+. Adds optional cAdvisor
+# and disk health affordances. Home networking agents add overhead regardless
+# of resource preset.
+fortlet:
+  resource_profile: home-rich
+  crowdsec:
+    enabled: true
+    firewall_bouncer: false
+  monitoring:
+    alloy_enabled: false
+    node_exporter_enabled: false
+    cadvisor_enabled: true

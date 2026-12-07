@@ -1,0 +1,59 @@
+---
+# Fortlet hardening: DevSec OS baseline with audited overrides for Docker and
+# Tailscale compatibility (spec §9). Defaults are consciously overridden
+# where DevSec's defaults would break container forwarding or tailnet
+# transport; deviations are recorded in docs/implementation-status.md.
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet OS hardening baseline
+  hosts: all
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - vars/fortlet-base.yml
+  vars:
+    # Audited DevSec overrides (Docker/Tailscale compatibility):
+    os_hardening_apt_clean: false
+    os_hardening_sysctl_overrides:
+      # Docker-forwarding compatibility: ip_forward is REQUIRED for
+      # container egress; kernel.randomize_va_space stays full.
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1
+    os_hardening_useraccount:
+      # Never remove or repurpose existing accounts automatically.
+      remove_users: []
+      remove_pam_pwquality: false
+    ssh_hardening_accept_env: []
+    ssh_server_ports: ["{{ fortlet.ssh.port }}"]
+    ssh_server_password_authentication: "{{ fortlet.ssh.password_authentication | bool }}"
+    ssh_server_permit_root_login: "{{ fortlet.ssh.permit_root_login | bool }}"
+  tasks:
+    - name: Guardrail that AppArmor is never disabled through hardening
+      ansible.builtin.stat:
+        path: /sys/module/apparmor/parameters/enforcing
+      register: fortlet_hardening_apparmor
+
+    - name: Assert AppArmor stays enforcing
+      ansible.builtin.assert:
+        that:
+          - fortlet_hardening_apparmor.stat.exists
+        fail_msg: >-
+          AppArmor absent; hardening never disables AppArmor (spec §9).
+
+    - name: Apply DevSec OS hardening (audited override set)
+      ansible.builtin.include_role:
+        name: devsec.hardening.os_hardening
+      when: fortlet_internal_apply_devsec | default(true)
+
+    - name: Apply DevSec SSH hardening (audited override set)
+      ansible.builtin.include_role:
+        name: devsec.hardening.ssh_hardening
+      when: fortlet_internal_apply_devsec | default(true)

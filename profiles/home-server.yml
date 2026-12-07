@@ -1,0 +1,22 @@
+---
+# Network preset: home-server. Private access prerequisites are mandatory;
+# the invariant enforcement rejects any completed config that disables them.
+fortlet:
+  network_profile: home-server
+  firewall:
+    public_tcp_ports: []
+    public_udp_ports: []
+    allow_direct_lan_services: false
+  docker:
+    allowed_published_ports: []
+  tailscale:
+    enabled: true
+    use_tailscale_ssh: false
+    accept_routes: false
+    advertise_routes: []
+    advertise_exit_node: false
+  cloudflare_tunnel:
+    enabled: true
+    deployment: docker
+    ingress_network: fortlet-ingress
+    token_file: /etc/fortlet/secrets/cloudflared-token

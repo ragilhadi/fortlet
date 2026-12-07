@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Managed by Fortlet — rendered from roles/docker_firewall/templates.
+# Applies and verifies the FORTLET-DOCKER forwarding policy.
+# Exit codes: 0 ok; 1 policy apply/verify failure; 2 bad invocation.
+set -euo pipefail
+
+CHAIN="{{ fortlet_df_chain }}"
+CHAIN6="{{ fortlet_df_chain6 }}"
+MODE="${1:-apply}"
+
+# Allowlist of the host-published ports (external TCP or UDP) from
+# validated config. Empty list means "no externally published ports".
+read -r -a ALLOWED_PORTS <<< "{{ fortlet.docker.allowed_published_ports | join(' ') }}"
+
+resolve_bridges() {
+  # Docker bridges: docker0 and br-<netid>. Return unique names.
+  ip -o link show 2>/dev/null \
+    | awk -F': ' '{print $2}' \
+    | grep -E '^(docker0|br-[0-9a-f]+)$' \
+    | sort -u || true
+}
+
+bridge_jump_cmd() {
+  # $1 = binary (iptables or ip6tables), $2 = chain
+  if "$1" -C DOCKER-USER -j "$2" 2>/dev/null; then
+    return 0
+  fi
+  "$1" -I DOCKER-USER 1 -j "$2"
+}
+
+apply_for() {
+  local bin="$1" chain="$2"
+  "$bin" -N "$chain" 2>/dev/null || true
+  # Re-apply from scratch: owned chain only, never other tables.
+  "$bin" -F "$chain"
+
+  # Idempotent jump at the top of DOCKER-USER.
+  bridge_jump_cmd "$bin" "$chain"
+
+  # 1) Preserve established and related flows in both directions.
+  "$bin" -A "$chain" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+
+  # 2) Preserve container egress and bridge-to-bridge traffic: traffic
+  #    originating on a docker bridge is not "external ingress".
+  local br
+  while IFS= read -r br; do
+    [ -n "$br" ] || continue
+    if [ "$bin" = iptables ]; then
+      "$bin" -A "$chain" -i "$br" -j RETURN
+      "$bin" -A "$chain" -o "$br" -j RETURN
+    fi
+  done < <(resolve_bridges)
+
+  # 3) Allowlist of host-published ports, matched on the ORIGINAL
+  #    destination (conntrack ctorigdstport + ctdir ORIGINAL): DNAT rewrites
+  #    the port before DOCKER-USER, so container-port matching alone is not
+  #    sufficient.
+  local p
+  for p in "${ALLOWED_PORTS[@]}"; do
+    [ -n "$p" ] || continue
+    "$bin" -A "$chain" -p tcp -m conntrack \
+      --ctorigdstport "$p" --ctdir ORIGINAL -j RETURN
+    "$bin" -A "$chain" -p udp -m conntrack \
+      --ctorigdstport "$p" --ctdir ORIGINAL -j RETURN
+  done
+
+  # 4) Default deny: any remaining NEW forward ingress (external physical
+  #    interface, tailnet, macvlan, unexpected IPv6 wildcard binds).
+  "$bin" -A "$chain" -j DROP
+}
+
+verify_for() {
+  local bin="$1" chain="$2"
+  if ! "$bin" -C DOCKER-USER -j "$chain" 2>/dev/null; then
+    echo "MISSING: $bin DOCKER-USER jump to $chain" >&2
+    return 1
+  fi
+  local last
+  last=$("$bin" -n "$chain" | awk '/-j DROP$/ {found=NR} END {print found+0}')
+  if [ "${last:-0}" -lt 1 ]; then
+    echo "MISSING: $bin $chain default DROP rule" >&2
+    return 1
+  fi
+}
+
+case "$MODE" in
+  apply)
+    apply_for iptables "$CHAIN"
+    if command -v ip6tables >/dev/null 2>&1; then
+      apply_for ip6tables "$CHAIN6"
+    else
+      echo "WARN: ip6tables unavailable; IPv6 forwarding not filtered" >&2
+    fi
+    verify_for iptables "$CHAIN"
+    if command -v ip6tables >/dev/null 2>&1; then
+      verify_for ip6tables "$CHAIN6"
+    fi
+    ;;
+  verify)
+    if ! verify_for iptables "$CHAIN"; then
+      exit 1
+    fi
+    if command -v ip6tables >/dev/null 2>&1; then
+      if ! verify_for ip6tables "$CHAIN6"; then
+        exit 1
+      fi
+    fi
+    ;;
+  *)
+    echo "usage: $0 {apply|verify}" >&2
+    exit 2
+    ;;
+esac

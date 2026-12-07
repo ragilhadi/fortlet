@@ -1,0 +1,106 @@
+---
+# users: stage the administrator account WITHOUT disabling current access.
+# Never adds passwordless unrestricted sudo implicitly; the sudoers drop-in
+# must contain an explicit, operator-approved policy or sudo remains
+# password-based (validate with visudo -cf before install).
+- name: Read current admin account state (read-only)
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ fortlet.admin.username }}"
+  failed_when: false
+  register: fortlet_admin_getent
+
+- name: Create non-root administrator if missing
+  become: true
+  ansible.builtin.user:
+    name: "{{ fortlet.admin.username }}"
+    shell: /bin/bash
+    createhome: true
+    home: "/home/{{ fortlet.admin.username }}"
+    password: '!'         # no login password; keys only
+  when: (fortlet_admin_getent.attempts | default(0)) | int == 0
+
+- name: Ensure .ssh directory with 0700 root-or-user ownership
+  become: true
+  ansible.builtin.file:
+    path: "/home/{{ fortlet.admin.username }}/.ssh"
+    state: directory
+    owner: "{{ fortlet.admin.username }}"
+    group: "{{ fortlet.admin.username }}"
+    mode: "0700"
+
+# exclusive=false: never blow away keys added by another managed process.
+- name: Add additional public keys (public data, not secrets)
+  become: true
+  ansible.posix.authorized_key:
+    user: "{{ fortlet.admin.username }}"
+    key: "{{ item }}"
+    manage_dir: false
+    exclusive: false
+    state: present
+  loop: "{{ fortlet.admin.additional_public_keys }}"
+  when: fortlet.admin.additional_public_keys | length > 0
+  no_log: true         # keys are not secrets, but avoid echoing user input
+
+- name: Stage additional public key FILES from the controller
+  become: true
+  ansible.posix.authorized_key:
+    user: "{{ fortlet.admin.username }}"
+    key: "{{ lookup('ansible.builtin.file', item) }}"
+    manage_dir: false
+    exclusive: false
+    state: present
+  loop: "{{ fortlet.admin.additional_public_key_files }}"
+  when: fortlet.admin.additional_public_key_files | length > 0
+  no_log: true
+
+- name: Validate authorized_keys ownership
+  become: true
+  ansible.builtin.file:
+    path: "/home/{{ fortlet.admin.username }}/.ssh/authorized_keys"
+    owner: "{{ fortlet.admin.username }}"
+    group: "{{ fortlet.admin.username }}"
+    mode: "0600"
+
+# NOPASSWD is only written if the operator explicitly opted in via
+# fortlet_internal.allow_passwordless_sudo; otherwise the drop-in is
+# password-required sudo (interactive sudo credential, spec §7.3).
+- name: Render sudoers drop-in (never implicitly passwordless)
+  vars:
+    fortlet_sudoers_nopasswd: "{{ fortlet_internal.allow_passwordless_sudo | default(false) }}"
+  ansible.builtin.copy:
+    dest: /tmp/fortlet-sudoers
+    mode: "0644"
+    content: |
+      # Managed by Fortlet: edit via fortlet, not by hand.
+      Defaults:{{ fortlet.admin.username }} !requiretty
+      {{ fortlet.admin.username }} ALL=(ALL:ALL) {% if fortlet_sudoers_nopasswd %}NOPASSWD:{% endif %}ALL
+  become: true
+
+- name: Validate sudoers syntax (visudo -cf)
+  become: true
+  ansible.builtin.command: visudo -cf /tmp/fortlet-sudoers
+  register: fortlet_sudoers_check
+  changed_when: false
+
+- name: Abort on invalid sudoers
+  ansible.builtin.assert:
+    that:
+      - fortlet_sudoers_check.rc == 0
+    fail_msg: "Generated sudoers failed `visudo -cf`; refusing to install it."
+
+- name: Install validated sudoers drop-in with sudo syntax mode
+  become: true
+  ansible.builtin.copy:
+    src: /tmp/fortlet-sudoers
+    dest: "/etc/sudoers.d/50-fortlet-admin"
+    owner: root
+    group: root
+    mode: "0440"
+    remote_src: true
+
+- name: Clean staging file
+  become: true
+  ansible.builtin.file:
+    path: /tmp/fortlet-sudoers
+    state: absent

@@ -1,0 +1,25 @@
+---
+# Optional observability: Alloy forwards journald to an existing Loki;
+# Node Exporter exposes loopback host metrics with textfile collector.
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet monitoring
+  hosts: all
+  become: true
+  serial: 1
+  vars_files:
+    - vars/fortlet-base.yml
+  roles:
+    - role: alloy
+      when: fortlet.monitoring.alloy_enabled
+    - role: node_exporter
+      when: fortlet.monitoring.node_exporter_enabled
+    - role: cadvisor
+      when: fortlet.monitoring.cadvisor_enabled

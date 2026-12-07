@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Fortlet thin operator wrapper (spec §16): validates arguments and calls
+# playbooks. No daemon, no API.
+#
+# Exit codes:
+#   0 success          2 invalid usage        1 playbook failure
+#   3 playbook failed in check (plan) mode
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+INVENTORY="${FORTLET_INVENTORY:-$REPO_ROOT/inventory/hosts.yml}"
+LIMIT="${FORTLET_LIMIT:-}"
+
+usage() {
+  cat <<'EOF'
+Usage: fortlet <command> [ansible-playbook args...]
+
+Commands:
+  plan        Read-only plan (check + diff); no irreversible work
+  bootstrap   Full provisioning transaction (safe access state machine)
+  harden      Apply DevSec-style OS baseline (after bootstrap)
+  site        Apply maintenance stack (timers, scanners, monitoring)
+  verify      Read-only verification playbook
+  ssh-keys    Key rotation transaction (add/verify/remove)
+  rollback    Restore Fortlet-owned snapshots after access change failure
+
+Environment:
+  FORTLET_INVENTORY   inventory path (default: inventory/hosts.yml)
+  FORTLET_LIMIT       --limit pattern, e.g. vps01 (recommended)
+
+Examples:
+  fortlet plan bootstrap --limit vps01
+  fortlet bootstrap --limit vps01
+EOF
+}
+
+[[ $# -ge 1 ]] || { usage >&2; exit 2; }
+command="$1"; shift
+
+case "$command" in
+  -h|--help|help) usage; exit 0 ;;
+esac
+
+playbook=""
+case "$command" in
+  plan)      playbook="playbooks/bootstrap.yml"; SET=(-C --diff) ;;
+  bootstrap) playbook="playbooks/bootstrap.yml"; SET=() ;;
+  harden)    playbook="playbooks/hardening.yml"; SET=() ;;
+  site)      playbook="playbooks/site.yml"; SET=() ;;
+  verify)    playbook="playbooks/verify.yml"; SET=() ;;
+  ssh-keys)  playbook="playbooks/ssh-keys.yml"; SET=() ;;
+  rollback)  playbook="playbooks/rollback.yml"; SET=() ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+extra_limit=()
+if [[ -n "${LIMIT}" ]]; then
+  extra_limit+=(--limit "${LIMIT}")
+fi
+
+cd "${REPO_ROOT}"
+if [[ ! -f "${INVENTORY}" ]]; then
+  echo "ERROR: inventory ${INVENTORY} not found; create it from hosts.example.yml" >&2
+  exit 2
+fi
+
+# Secrets are never passed via process arguments or shown in --check diffs.
+if [[ ${#SET[@]} -ne 0 ]]; then
+  echo "NOTE: check mode is best effort, not proof of connectivity (spec §7.2)." >&2
+fi
+
+ansible-playbook -i "${INVENTORY}" "${extra_limit[@]}" "${SET[@]}" \
+  "$playbook" "$@"

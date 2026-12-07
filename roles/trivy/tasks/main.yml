@@ -1,0 +1,99 @@
+---
+- name: Install Trivy repository signing key from the Aqua repo
+  become: true
+  ansible.builtin.get_url:
+    url: "https://aquasecurity.github.io/trivy-repo/deb/public.key"
+    dest: "{{ fortlet_trivy_keyrings }}"
+    mode: "0644"
+    validate_certs: true
+    force: false
+
+- name: Add the signed Trivy APT repository (deb822)
+  become: true
+  ansible.builtin.deb822_repository:
+    name: trivy
+    types: deb
+    uris: "{{ fortlet_trivy_repo_base }}"
+    suites: generic
+    components: main
+    signed_by: "{{ fortlet_trivy_keyrings }}"
+    state: present
+
+- name: Install Trivy from the signed repo
+  become: true
+  ansible.builtin.apt:
+    name: "{{ fortlet_trivy_packages }}"
+    state: present
+    update_cache: true
+    lock_timeout: 600
+
+- name: Record the resolved Trivy version
+  become: true
+  ansible.builtin.command: trivy --version
+  register: fortlet_trivy_version
+  changed_when: false
+
+- name: Ensure persistent scanner cache dir (root-only)
+  become: true
+  ansible.builtin.file:
+    path: "{{ fortlet_internal.cache_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install scanner scripts (root-owned; never writable by others)
+  become: true
+  ansible.builtin.copy:
+    src: "{{ playbook_dir | realpath }}/../scripts/{{ item.src }}"
+    dest: "{{ fortlet_internal.app_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - {src: scan-host.sh, dest: scan-host.sh}
+    - {src: scan-images.sh, dest: scan-images.sh}
+  when: fortlet.trivy.enabled
+
+- name: Install the Trivy image-scan systemd service + timer
+  become: true
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+    owner: root
+    group: root
+  loop:
+    - {src: scan-images.service.j2, dest: fortlet-scan-images.service}
+    - {src: scan-images.timer.j2, dest: fortlet-scan-images.timer}
+    - {src: scan-host.service.j2, dest: fortlet-scan-host.service}
+    - {src: scan-host.timer.j2, dest: fortlet-scan-host.timer}
+  notify: Reload systemd units
+
+- name: Enable Trivy timers
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    daemon_reload: true
+    state: started
+  loop:
+    - fortlet-scan-images.timer
+    - fortlet-scan-host.timer
+  when: fortlet.trivy.enabled
+
+- name: Record the Trivy receipt (root-only)
+  become: true
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.state_dir }}/trivy/receipt.txt"
+    mode: "0600"
+    content: |
+      host={{ inventory_hostname }}
+      applied_utc={{ ansible_date_time.iso8601 }}
+      resolved_version={{ fortlet_trivy_version.stdout }}
+      scan_host={{ fortlet.trivy.scan_host }}
+      scan_images={{ fortlet.trivy.scan_images }}
+      db_max_age_hours={{ fortlet.trivy.db_max_age_hours }}
+      memory_high={{ fortlet.trivy.memory_high }}
+      memory_max={{ fortlet.trivy.memory_max }}
+      cpu_quota={{ fortlet.trivy.cpu_quota }}

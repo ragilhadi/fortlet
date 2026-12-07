@@ -1,0 +1,65 @@
+---
+# Stage the Fortlet-owned SSH policy as a single high-priority drop-in.
+# Note: sshd reads sshd_config.d with the FIRST-encountered option winning
+# (Include is processed before the main file). 01-priority ensures Fortlet
+# policy cannot be silently overridden by lower-numbered fragments.
+- name: Render staged sshd drop-in (not yet installed)
+  ansible.builtin.copy:
+    dest: "{{ fortlet_internal.run_dir }}/sshd/fortlet.conf"
+    mode: "0600"
+    content: |
+      # Managed by Fortlet. Do not edit manually.
+      # Source of truth: inventory fortlet.ssh.* (validated before staging).
+      Port {{ fortlet.ssh.port }}
+      PasswordAuthentication {{ 'yes' if fortlet.ssh.password_authentication else 'no' }}
+      KbdInteractiveAuthentication no
+      PermitRootLogin {{ 'yes' if fortlet.ssh.permit_root_login else 'no' }}
+      PubkeyAuthentication yes
+      AuthenticationMethods publickey
+      X11Forwarding no
+      AllowTcpForwarding no
+      PermitEmptyPasswords no
+      MaxAuthTries 3
+      ClientAliveInterval 300
+      ClientAliveCountMax 6
+  become: true
+
+- name: Stage staged drop-in into a scratch location
+  become: true
+  ansible.builtin.copy:
+    src: "{{ fortlet_internal.run_dir }}/sshd/fortlet.conf"
+    dest: "{{ fortlet_internal.state_dir }}/ssh/next/fortlet.conf"
+    owner: root
+    group: root
+    mode: "0600"
+    remote_src: true
+
+- name: Validate staged configuration against a scratch sshd context
+  become: true
+  vars:
+    fortlet_ssh_validation_copy_dir: "{{ fortlet_internal.run_dir }}/sshd"
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mkdir -p {{ fortlet_ssh_validation_copy_dir }}/scratch
+    cp /etc/ssh/sshd_config {{ fortlet_ssh_validation_copy_dir }}/scratch/sshd_config
+    cp {{ fortlet_internal.state_dir }}/ssh/next/fortlet.conf \
+       {{ fortlet_ssh_validation_copy_dir }}/scratch/fortlet.conf
+    /usr/sbin/sshd -t -f {{ fortlet_ssh_validation_copy_dir }}/scratch/sshd_config
+    /usr/sbin/sshd -T -f {{ fortlet_ssh_validation_copy_dir }}/scratch/sshd_config \
+            -C user=admin,host=verify,addr=127.0.0.1
+  args:
+    executable: /bin/bash
+  register: fortlet_ssh_validation
+  changed_when: false
+
+- name: Assert staged config parses and asserts policy
+  vars:
+    fortlet_ssh_staged_effective: "{{ fortlet_ssh_validation.stdout }}"
+  ansible.builtin.assert:
+    that:
+      - "'passwordauthentication no' in fortlet_ssh_staged_effective or fortlet.ssh.password_authentication"
+      - "'permitrootlogin no' in fortlet_ssh_staged_effective or fortlet.ssh.permit_root_login"
+      - "'pubkeyauthentication yes' in fortlet_ssh_staged_effective"
+    fail_msg: >-
+      Staged sshd config does not reflect the intended policy; aborting
+      before any access change. Output is data and has not been executed.

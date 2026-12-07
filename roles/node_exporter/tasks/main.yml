@@ -1,0 +1,51 @@
+---
+- name: Install prometheus-node-exporter from the Ubuntu repo (signed)
+  become: true
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+    update_cache: true
+    lock_timeout: 300
+  when: fortlet.monitoring.node_exporter_enabled
+
+- name: Bind node_exporter to loopback only
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/prometheus-node-exporter.service.d/fortlet-binding.conf
+    mode: "0644"
+    content: |
+      [Service]
+      ExecStart=
+      ExecStart=/usr/bin/prometheus-node-exporter --web.listen-address=127.0.0.1:9100 \
+        --collector.textfile.directory=/var/lib/fortlet/prom
+  when: fortlet.monitoring.node_exporter_enabled
+  notify: Restart node exporter
+
+- name: Ensure the textfile collector dir (root-owned; atomic .prom writes)
+  become: true
+  ansible.builtin.file:
+    path: /var/lib/fortlet/prom
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  when: fortlet.monitoring.node_exporter_enabled
+
+- name: Install the metrics emitter oneshot (runs with posture checks)
+  become: true
+  ansible.builtin.template:
+    src: emit-prom-metrics.sh.j2
+    dest: "{{ fortlet_internal.app_dir }}/emit-prom-metrics.sh"
+    owner: root
+    group: root
+    mode: "0750"
+  when: fortlet.monitoring.node_exporter_enabled
+
+- name: Enable and start node_exporter
+  become: true
+  ansible.builtin.systemd:
+    name: prometheus-node-exporter.service
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: fortlet.monitoring.node_exporter_enabled

@@ -1,0 +1,14 @@
+---
+# Optional CrowdSec (spec §9): approved collections from CrowdSec hub only;
+# local API binds to loopback; firewall bouncer chain ordering is validated
+# with Fortlet/Docker/Tailscale — controller and tunnel transport are NEVER
+# banned by mistake (allowlist is narrowly scoped and recorded).
+fortlet_crowdsec_repo_base: "https://packagecloud.io/crowdsec/crowdsec"
+
+fortlet_crowdsec_collections:
+  - crowdsecurity/linux
+  - crowdsecurity/sshd
+
+fortlet_crowdsec_never_ban_cidrs:
+  # Document-only fake addresses for tests; NEVER ship real client ranges.
+  - 2001:db8::/32

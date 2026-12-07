@@ -1,0 +1,20 @@
+---
+argument_specs:
+  main:
+    short_description: "Safe SSH policy transaction (spec §7.7/§7.8)"
+    description: >-
+      Stages effective SSH configuration, validates it, arms an on-disk
+      rollback timer, reloads, verifies from an independent connection with
+      multiplexing disabled, and only then commits. Existing access is never
+      disabled while verification fails.
+    options:
+      fortlet:
+        type: dict
+        required: true
+      fortlet_access_verified_by_operator:
+        type: bool
+        required: false
+        description: >-
+          Only required when sudo requires a password (cannot be verified
+          non-interactively). Operator confirms replacement access out of
+          band; otherwise the rollback timer stays armed.

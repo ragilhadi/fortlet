@@ -1,0 +1,10 @@
+galaxy_info:
+  role_name: security_checks
+  author: fortlet
+  description: "Fortlet native posture checks scheduling and drift baseline"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+dependencies: []

@@ -1,0 +1,11 @@
+---
+profile: production
+exclude_paths:
+  - .venv/
+  - tests/
+skip_list:
+  # Project-wide `fortlet_` variable namespace is deliberate (spec §6:
+  # single `fortlet` namespace), not per-role prefixes.
+  - var-naming[no-role-prefix]
+  - var-naming[file-prefix]
+# Deliberate namespace design; kind inference defaults suffice.

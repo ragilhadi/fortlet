@@ -1,0 +1,68 @@
+---
+# Fortlet site: committed provisioning continues here — network policy,
+# Docker, tunnel, updates, scanners, timers, alerts (spec §7.9 onward).
+- name: Fortlet resolve config
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/fortlet-base.yml
+  tasks:
+    - name: Resolve and validate configuration (reject before mutation)
+      ansible.builtin.include_tasks: tasks/resolve-fortlet-config.yml
+
+- name: Fortlet network policy and Docker
+  hosts: all
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - vars/fortlet-base.yml
+  pre_tasks:
+    - name: Verify bootstrap committed on this host
+      ansible.builtin.stat:
+        path: "{{ fortlet_internal.state_dir }}/ssh/commit-receipt.txt"
+      register: fortlet_bootstrap_receipt
+      failed_when: not fortlet_bootstrap_receipt.stat.exists
+  roles:
+    - role: firewall
+    - role: docker
+      when: fortlet.docker.enabled
+    - role: docker_firewall
+      when: fortlet.docker.enabled
+    - role: tailscale
+      when: fortlet.tailscale.enabled
+    - role: cloudflare_tunnel
+      when: fortlet.cloudflare_tunnel.enabled
+
+- name: Fortlet maintenance stack
+  hosts: all
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - vars/fortlet-base.yml
+  roles:
+    - role: automatic_updates
+      when: fortlet.updates.enabled
+    - role: trivy
+      when: fortlet.trivy.enabled
+    - role: lynis
+      when: fortlet.lynis.enabled
+    - role: security_checks
+
+- name: Fortlet optional defense and observability
+  hosts: all
+  become: true
+  serial: 1
+  vars_files:
+    - vars/fortlet-base.yml
+  roles:
+    - role: security_alerts
+    - role: crowdsec
+      when: fortlet.crowdsec.enabled
+    - role: alloy
+      when: fortlet.monitoring.alloy_enabled
+    - role: node_exporter
+      when: fortlet.monitoring.node_exporter_enabled
+    - role: cadvisor
+      when: fortlet.monitoring.cadvisor_enabled

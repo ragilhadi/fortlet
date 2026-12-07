@@ -1,0 +1,13 @@
+---
+# Resource preset: minimal. Core scheduled tools only; no optional
+# monitoring daemons. Planning target 1 vCPU / 1 GiB — NOT a measured
+# minimum; measure idle and scan peaks before claiming support.
+fortlet:
+  resource_profile: minimal
+  crowdsec:
+    enabled: false
+    firewall_bouncer: false
+  monitoring:
+    alloy_enabled: false
+    node_exporter_enabled: false
+    cadvisor_enabled: false

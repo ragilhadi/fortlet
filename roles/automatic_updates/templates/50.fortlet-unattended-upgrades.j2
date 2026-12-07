@@ -1,0 +1,12 @@
+// Managed by Fortlet. Approved Ubuntu security origins only.
+// Third-party repositories (Docker/Tailscale/Trivy) are NOT implicitly
+// covered; they are handled through scheduled scans and alerts.
+Unattended-Upgrade::Origins-Pattern {
+  "origin=Ubuntu,codename=${distro_codename},label=Ubuntu-Security";
+}
+Unattended-Upgrade::Package-Blacklist {
+};
+// Never reboot automatically (spec §10): pending reboot is reported instead.
+Unattended-Upgrade::Automatic-Reboot "false";
+Unattended-Upgrade::Remove-Unused-Dependencies "false";
+Unattended-Upgrade::SyslogEnable "true";

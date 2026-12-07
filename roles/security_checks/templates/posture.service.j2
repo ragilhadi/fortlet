@@ -1,0 +1,11 @@
+[Unit]
+Description=Fortlet native posture checks
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=oneshot
+ExecStart={{ fortlet_internal.app_dir }}/check-posture.sh
+Nice=10
+CPUQuota=25%
+TimeoutStartSec=5min
+UMask=0077

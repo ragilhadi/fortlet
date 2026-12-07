@@ -1,0 +1,11 @@
+galaxy_info:
+  role_name: common
+  author: fortlet
+  description: "Fortlet common baseline: state dirs, timezone, AppArmor status"
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: Ubuntu
+      versions: [noble]
+
+dependencies: []

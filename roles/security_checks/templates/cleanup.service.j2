@@ -1,0 +1,7 @@
+[Unit]
+Description=Fortlet report retention cleanup (Fortlet-owned paths only)
+[Service]
+Type=oneshot
+ExecStart={{ fortlet_internal.app_dir }}/cleanup-reports.sh
+Environment=FORTLET_REPORT_DAYS={{ fortlet.retention.report_days }}
+UMask=0077
