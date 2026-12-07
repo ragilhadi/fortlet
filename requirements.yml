@@ -1,0 +1,16 @@
+---
+collections:
+  # Pin: audited against Galaxy at implementation time (devsec.hardening
+  # 11.0.0). Update only through a reviewed PR (spec §20).
+  - name: devsec.hardening
+    version: ">=11.0.0,<12.0.0"
+    source: https://galaxy.ansible.com
+  - name: community.general
+    version: ">=10.0.0"
+    source: https://galaxy.ansible.com
+  - name: community.docker
+    version: ">=4.0.0"
+    source: https://galaxy.ansible.com
+  - name: ansible.posix
+    version: ">=2.0.0"
+    source: https://galaxy.ansible.com

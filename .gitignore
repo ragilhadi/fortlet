@@ -1,0 +1,21 @@
+# Controller-local
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+
+# Operator-local inventory and secrets
+inventory/hosts.yml
+inventory/group_vars/all/fortlet-secrets.yml
+inventory/host_vars/*
+!inventory/host_vars/.gitkeep
+*.vault.yml
+vault-pass-file
+*.pem
+*.key
+
+# Fortlet artifacts
+*.bak
+/tmp/
